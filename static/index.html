@@ -1,0 +1,1001 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>نظام متابعة مرضى التعهدات</title>
+  <link rel="stylesheet" href="/static/css/app.css" />
+  <style id="dynamic-print-orientation"></style>
+</head>
+<body>
+
+  <!-- ═══ LOGIN SCREEN ═══ -->
+  <div id="login-screen" class="login-screen">
+    <div class="login-card">
+      <div class="login-brand">
+        <div class="login-logo">
+          <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
+            <path d="M12 5v8"/>
+            <path d="M8 9h8"/>
+          </svg>
+        </div>
+        <h1>نظام متابعة مرضى التعهدات</h1>
+        <p>إدارة التحصيل والمتابعة الدورية — يعمل محلياً أوفلاين بالكامل</p>
+      </div>
+
+      <div id="login-error" class="login-error hidden"></div>
+
+      <form id="login-form" autocomplete="off">
+        <div class="form-group">
+          <label for="login-username">اسم المستخدم</label>
+          <input id="login-username" class="input" type="text" placeholder="أدخل اسم المستخدم" autocomplete="off" required />
+        </div>
+        <div class="form-group">
+          <label for="login-password">كلمة المرور</label>
+          <div class="password-wrap">
+            <input id="login-password" class="input" type="password" placeholder="أدخل كلمة المرور" autocomplete="new-password" required />
+            <button type="button" id="toggle-login-pwd" class="eye-btn" title="إظهار / إخفاء">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/>
+                <circle cx="12" cy="12" r="3"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <button type="submit" id="login-submit" class="btn btn-primary btn-block">تسجيل الدخول</button>
+      </form>
+
+      <div class="login-footer">
+        بياناتك محفوظة محلياً بأمان داخل قاعدة بيانات SQLite مشفرة كلمات المرور
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ APP SHELL ═══ -->
+  <div id="app-shell" class="app-shell hidden">
+    <!-- Sidebar -->
+    <aside class="sidebar no-print">
+      <div class="sidebar-brand">
+        <div class="sidebar-logo">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M12 2v20M2 12h20"/>
+          </svg>
+        </div>
+        <div>
+          <div class="title">نظام متابعة مرضى التعهدات</div>
+          <div class="sub">الإدارة المالية والتحصيل</div>
+        </div>
+      </div>
+
+      <nav class="nav-list">
+        <button class="nav-item active" data-view="dashboard">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+          لوحة التحكم والحالات
+        </button>
+        <button class="nav-item" data-view="duplicates">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><path d="M12 9v4M12 17h.01"/></svg>
+          المرضى المكررون
+          <span id="nav-dup-badge" class="nav-badge hidden">0</span>
+        </button>
+        <button class="nav-item" data-view="reports">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 16v-5M12 16V8M17 16v-3"/></svg>
+          التقرير الشهري والسنوي
+        </button>
+        <button class="nav-item" data-view="audit">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 8v4l3 3"/><circle cx="12" cy="12" r="9"/></svg>
+          سجل الحركات (Audit Log)
+        </button>
+        <button class="nav-item hidden" id="nav-users" data-view="users">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          إدارة المستخدمين
+        </button>
+      </nav>
+
+      <div class="sidebar-user">
+        <div class="user-info">
+          <div class="user-avatar" id="user-avatar">ه</div>
+          <div style="min-width:0;">
+            <div class="user-name" id="user-display-name">-</div>
+            <div class="user-role" id="user-role-label">-</div>
+          </div>
+        </div>
+        <div class="user-actions">
+          <button class="btn" id="btn-change-my-pwd" title="تغيير كلمة المرور">كلمة المرور</button>
+          <button class="btn btn-logout" id="btn-logout" title="تسجيل الخروج">خروج</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Area -->
+    <main class="main-area">
+      <header class="topbar no-print">
+        <div class="topbar-title">
+          <h2 id="view-title">لوحة التحكم والحالات</h2>
+          <span id="view-subtitle">متابعة مستحقات وتحصيلات مرضى التعهدات</span>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn btn-teal hidden" id="btn-open-import">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            استيراد Excel
+          </button>
+          <button class="btn btn-primary hidden" id="btn-open-reconcile" title="مطابقة وتحديث الأرصدة للحالات الموجودة بالنظام فقط">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+            مطابقة الأرصدة (Excel)
+          </button>
+          <button class="btn btn-danger hidden" id="btn-open-reset-all" title="حذف جميع بيانات المرضى (مدير النظام فقط)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+            حذف جميع البيانات
+          </button>
+          <button class="btn btn-outline hidden" id="btn-export-excel">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            تصدير Excel
+          </button>
+          <button class="btn btn-outline hidden" id="btn-open-print">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+            طباعة تقرير
+          </button>
+          <button class="btn btn-outline hidden" id="btn-open-backup">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/></svg>
+            النسخ الاحتياطي
+          </button>
+        </div>
+      </header>
+
+      <!-- Content Views -->
+      <div class="content no-print">
+        <div id="pwd-reminder-banner" class="alert-banner hidden">
+          <span>تنبيه أمني: أنت تستخدم كلمة مرور افتراضية أو مُعادة تعيينها. يُنصح بتغييرها الآن.</span>
+          <button class="btn btn-sm btn-primary" id="btn-banner-change-pwd">تغيير كلمة المرور الآن</button>
+        </div>
+
+        <!-- ── VIEW: DASHBOARD & CASES ── -->
+        <section id="view-dashboard" class="view-section">
+          <div class="kpi-grid" id="kpi-grid"></div>
+
+          <div class="card" style="margin-top:16px;">
+            <div class="card-body">
+              <div class="filters-grid">
+                <div class="form-group" style="margin:0;">
+                  <label>بحث (اسم المريض / MRN / الجوال / EPS)</label>
+                  <input id="f-search" class="input" type="text" placeholder="ابحث هنا..." />
+                </div>
+                <div class="form-group" style="margin:0;">
+                  <label>سنة الخروج</label>
+                  <select id="f-year" class="select"><option value="">الكل</option></select>
+                </div>
+                <div class="form-group" style="margin:0;">
+                  <label>شهر الخروج</label>
+                  <select id="f-month" class="select"><option value="">الكل</option></select>
+                </div>
+                <div class="form-group" style="margin:0;">
+                  <label>التصنيف</label>
+                  <select id="f-category" class="select"><option value="">الكل</option></select>
+                </div>
+                <div class="form-group" style="margin:0;">
+                  <label>حالة المتابعة</label>
+                  <select id="f-status" class="select"><option value="">الكل</option></select>
+                </div>
+                <div class="form-group" style="margin:0;">
+                  <label>الترتيب</label>
+                  <select id="f-sort" class="select">
+                    <option value="remaining:desc">المتبقي: من الأكبر إلى الأصغر</option>
+                    <option value="remaining:asc">المتبقي: من الأصغر إلى الأكبر</option>
+                    <option value="disch_date:desc">تاريخ الخروج: الأحدث أولاً</option>
+                    <option value="disch_date:asc">تاريخ الخروج: الأقدم أولاً</option>
+                    <option value="patient_name:asc">اسم المريض (أ - ي)</option>
+                  </select>
+                </div>
+                <label class="dup-toggle" id="dup-toggle-label">
+                  <input type="checkbox" id="f-dups" />
+                  <span>المكررين فقط</span>
+                </label>
+                <label class="dup-toggle" id="missing-toggle-label" style="color:#991b1b;">
+                  <input type="checkbox" id="f-missing" />
+                  <span>بيانات ناقصة (<span id="missing-count-badge">0</span>)</span>
+                </label>
+                <button class="btn btn-outline" id="btn-reset-filters">مسح الفلاتر</button>
+              </div>
+              <div id="admin-deleted-wrap" class="hidden" style="margin-top:10px;">
+                <label class="check-row" style="font-size:12px;color:#64748b;">
+                  <input type="checkbox" id="f-deleted" />
+                  <span>إظهار السجلات المحذوفة (للمدير فقط)</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div class="charts-grid" style="margin-top:16px;">
+            <div class="card">
+              <div class="card-header">
+                <h3>أعلى 10 مديونيات متبقية (الأولوية للمتابعة)</h3>
+                <span style="font-size:11px;color:#64748b;">اضغط لفتح ملف الحالة</span>
+              </div>
+              <div class="card-body" style="padding:10px 12px;">
+                <div id="chart-top-remaining" class="chart-container" style="min-height:160px;max-height:255px;overflow-y:auto;"></div>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h3>ملخص التصنيفات</h3>
+                  <span style="font-size:11px;color:#64748b;">اضغط للفلترة</span>
+                </div>
+                <button type="button" class="btn btn-outline btn-sm hidden" id="btn-print-cat-summary" title="طباعة ملخص التصنيفات">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+                  طباعة ملخص التصنيفات
+                </button>
+              </div>
+              <div class="card-body">
+                <div id="chart-category-summary" class="chart-container" style="min-height:220px;"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card" style="margin-top:16px;">
+            <div class="card-header">
+              <div>
+                <h3>قائمة حالات مرضى التعهدات (<span id="cases-count-label">0</span>)</h3>
+                <span style="font-size:11.5px;color:#64748b;">اضغط على أي صف لاستكمال بياناته أو متابعته</span>
+              </div>
+              <button class="btn btn-primary btn-sm hidden" id="btn-open-add-case">+ إضافة حالة يدوياً</button>
+            </div>
+            <div class="legend-bar" style="justify-content:space-between;">
+              <div id="category-legend" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"></div>
+              <button type="button" class="btn btn-outline btn-sm hidden" id="btn-open-categories">إدارة التصنيفات</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>MRN</th>
+                    <th>EPS</th>
+                    <th>اسم المريض</th>
+                    <th>تاريخ الدخول</th>
+                    <th>تاريخ الخروج</th>
+                    <th>المستحق</th>
+                    <th>المحصّل</th>
+                    <th id="th-sort-remaining" style="cursor:pointer;user-select:none;" title="اضغط للتبديل بين الترتيب التنازلي والتصاعدي">المتبقي <span id="remaining-sort-arrow">↓</span></th>
+                    <th>حالة المتابعة</th>
+                    <th>التصنيف</th>
+                    <th>الملاحظات</th>
+                    <th>رقم الجوال</th>
+                    <th>المتابعة القادمة</th>
+                    <th>إجراء</th>
+                  </tr>
+                </thead>
+                <tbody id="cases-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ── VIEW: DUPLICATES ── -->
+        <section id="view-duplicates" class="view-section hidden">
+          <div class="card">
+            <div class="card-header">
+              <h3>المرضى ذوو أرقام الملفات المكررة (MRN) عبر أكثر من حلقة علاجية (EPS)</h3>
+              <span id="dup-summary-label" style="font-size:12px;color:#9a3412;font-weight:700;"></span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>MRN</th>
+                    <th>اسم المريض</th>
+                    <th>عدد الحالات</th>
+                    <th>الحلقات (EPS)</th>
+                    <th>إجمالي المستحق</th>
+                    <th>إجمالي المحصّل</th>
+                    <th>إجمالي المتبقي</th>
+                    <th>عرض الحالات</th>
+                  </tr>
+                </thead>
+                <tbody id="duplicates-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ── VIEW: MONTHLY & YEARLY REPORTS ── -->
+        <section id="view-reports" class="view-section hidden">
+          <div class="card">
+            <div class="card-header">
+              <h3>التوزيع السنوي حسب سنة الخروج</h3>
+              <button type="button" class="btn btn-outline btn-sm hidden" id="btn-print-yearly-discharge" title="طباعة التوزيع السنوي حسب سنة الخروج">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+                طباعة التوزيع السنوي حسب سنة الخروج
+              </button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>السنة</th>
+                    <th>عدد الحالات</th>
+                    <th>المرضى الفريدون (MRN)</th>
+                    <th>إجمالي المستحق</th>
+                    <th>إجمالي المحصّل</th>
+                    <th>إجمالي المتبقي</th>
+                    <th>نسبة التحصيل</th>
+                    <th>نسبة من إجمالي المتبقي</th>
+                  </tr>
+                </thead>
+                <tbody id="yearly-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card" style="margin-top:16px;">
+            <div class="card-header">
+              <h3>التوزيع الشهري حسب تاريخ الخروج</h3>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>السنة</th>
+                    <th>الشهر</th>
+                    <th>عدد الحالات</th>
+                    <th>إجمالي المستحق</th>
+                    <th>إجمالي المحصّل</th>
+                    <th>إجمالي المتبقي</th>
+                    <th>نسبة التحصيل</th>
+                  </tr>
+                </thead>
+                <tbody id="monthly-tbody"></tbody>
+                <tfoot id="monthly-tfoot"></tfoot>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ── VIEW: AUDIT LOG ── -->
+        <section id="view-audit" class="view-section hidden">
+          <div class="card">
+            <div class="card-header">
+              <h3>سجل الحركات التاريخي (Audit Log)</h3>
+              <div style="display:flex;gap:8px;align-items:center;">
+                <select id="audit-filter-cat" class="select" style="width:170px;">
+                  <option value="">كل العمليات</option>
+                  <option value="followup">تحديث حالة متابعة</option>
+                  <option value="payment">تسجيل سداد</option>
+                  <option value="import">استيراد Excel</option>
+                  <option value="export">تصدير Excel</option>
+                  <option value="print">طباعة تقارير</option>
+                  <option value="users">إدارة المستخدمين</option>
+                  <option value="auth">تسجيل الدخول/الخروج</option>
+                  <option value="system">النظام والنسخ الاحتياطي</option>
+                </select>
+                <button class="btn btn-outline btn-sm" id="btn-refresh-audit">تحديث</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>التاريخ والوقت</th>
+                    <th>المستخدم</th>
+                    <th>العملية</th>
+                    <th>MRN / EPS</th>
+                    <th>التفاصيل</th>
+                  </tr>
+                </thead>
+                <tbody id="audit-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ── VIEW: USERS MANAGEMENT (ADMIN ONLY) ── -->
+        <section id="view-users" class="view-section hidden">
+          <div class="card" style="margin-bottom:14px;">
+            <div class="card-header">
+              <h3>رابط تشغيل النظام على الشبكة المحلية (LAN)</h3>
+            </div>
+            <div class="card-body" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+              <div>
+                <div style="font-size:12px;color:#64748b;margin-bottom:4px;">يمكن فتح النظام من أي جهاز آخر على نفس الشبكة عبر الرابط التالي (بعد تشغيل <code>allow_firewall.bat</code> كمسؤول مرة واحدة):</div>
+                <code id="lan-url-display" style="font-size:14.5px;font-weight:700;color:#0f4c81;direction:ltr;display:inline-block;">جاري الاكتشاف...</code>
+              </div>
+              <button class="btn btn-teal btn-sm" id="btn-copy-lan-url">نسخ الرابط</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3>إدارة المستخدمين والصلاحيات</h3>
+                <span id="active-sessions-label" style="font-size:11.5px;color:#64748b;"></span>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button class="btn btn-danger btn-sm" id="btn-logout-all-devices">تسجيل الخروج من جميع الأجهزة</button>
+                <button class="btn btn-primary btn-sm" id="btn-add-user">+ إضافة مستخدم جديد</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>اسم المستخدم</th>
+                    <th>الاسم الكامل</th>
+                    <th>الدور</th>
+                    <th>الحالة</th>
+                    <th>الصلاحيات الفردية</th>
+                    <th>آخر تسجيل دخول</th>
+                    <th>إجراءات</th>
+                  </tr>
+                </thead>
+                <tbody id="users-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- ── PRINT-ONLY AREA ── -->
+      <div id="print-area" class="print-only"></div>
+    </main>
+  </div>
+
+  <!-- ═══ BACKDROP ═══ -->
+  <div id="backdrop" class="backdrop hidden"></div>
+
+  <!-- ═══ FOLLOW-UP DRAWER ═══ -->
+  <aside id="case-drawer" class="drawer hidden">
+    <div class="drawer-header">
+      <div>
+        <h3 id="dr-patient-name">اسم المريض</h3>
+        <small id="dr-patient-meta">MRN: - | EPS: -</small>
+      </div>
+      <button class="drawer-close" id="dr-close" title="إغلاق">×</button>
+    </div>
+    <div class="drawer-body">
+      <div class="info-grid">
+        <div class="info-box"><div class="lbl">تاريخ الدخول</div><div class="val" id="dr-adm">-</div></div>
+        <div class="info-box"><div class="lbl">تاريخ الخروج</div><div class="val" id="dr-disch">-</div></div>
+        <div class="info-box"><div class="lbl">رقم الجوال</div><div class="val num" id="dr-phone-display">-</div></div>
+        <div class="info-box"><div class="lbl">المبلغ المستحق</div><div class="val num" id="dr-bal">0.00</div></div>
+        <div class="info-box"><div class="lbl">المحصّل الحالي</div><div class="val num" id="dr-cur-col" style="color:var(--teal);">0.00</div></div>
+        <div class="info-box"><div class="lbl">المتبقي الحالي</div><div class="val num" id="dr-cur-rem" style="color:var(--red);">0.00</div></div>
+      </div>
+
+      <div id="dr-date-fix-note" class="hidden" style="background:#e0f2fe;color:#075985;padding:8px 10px;border-radius:8px;font-size:12px;"></div>
+
+      <div id="dr-dup-box" class="dup-alert-box hidden"></div>
+
+      <form id="dr-form">
+        <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px;margin-bottom:12px;">
+          <div style="font-size:12px;font-weight:700;color:var(--primary);margin-bottom:8px;">البيانات الأساسية للحالة (قابلة للتعديل واستكمال النواقص)</div>
+          <div class="form-row">
+            <div class="form-group" style="margin-bottom:8px;">
+              <label for="dr-mrn">رقم الملف الطبي (MRN)</label>
+              <input id="dr-mrn" class="input" type="text" placeholder="رقم الملف" />
+            </div>
+            <div class="form-group" style="margin-bottom:8px;">
+              <label for="dr-eps">رقم الحلقة (EPS)</label>
+              <input id="dr-eps" class="input" type="text" placeholder="رقم الحلقة" />
+            </div>
+          </div>
+          <div class="form-group" style="margin-bottom:8px;">
+            <label for="dr-edit-name">اسم المريض</label>
+            <input id="dr-edit-name" class="input" type="text" placeholder="اسم المريض" />
+          </div>
+          <div class="form-row">
+            <div class="form-group" style="margin-bottom:8px;">
+              <label for="dr-adm-input">تاريخ الدخول (ميلادي أو هجري)</label>
+              <input id="dr-adm-input" class="input" type="text" placeholder="DD/MM/YYYY أو 15/08/1447" />
+            </div>
+            <div class="form-group" style="margin-bottom:8px;">
+              <label for="dr-disch-input">تاريخ الخروج (ميلادي أو هجري)</label>
+              <input id="dr-disch-input" class="input" type="text" placeholder="DD/MM/YYYY أو 18/08/1447" />
+            </div>
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label for="dr-bal-input">المبلغ المستحق (Bal.to be paid)</label>
+            <input id="dr-bal-input" class="input" type="number" step="0.01" min="0" />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="dr-status">حالة المتابعة</label>
+            <select id="dr-status" class="select"></select>
+          </div>
+          <div class="form-group">
+            <label for="dr-collected">المبلغ المحصّل حتى الآن</label>
+            <div style="display:flex;gap:6px;">
+              <input id="dr-collected" class="input" type="number" step="0.01" min="0" required />
+              <button type="button" class="btn btn-outline btn-sm" id="dr-btn-full-paid" title="تعيين كامل المبلغ">كامل</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="remaining-preview" style="margin-bottom:12px;">
+          <span>الرصيد المتبقي (يحسب تلقائياً):</span>
+          <span id="dr-rem-preview" class="num">0.00</span>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="dr-last-contact">تاريخ آخر تواصل</label>
+            <input id="dr-last-contact" class="input" type="date" />
+          </div>
+          <div class="form-group">
+            <label for="dr-next-followup">تاريخ المتابعة القادم</label>
+            <input id="dr-next-followup" class="input" type="date" />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="dr-assigned">الموظف المسؤول</label>
+            <input id="dr-assigned" class="input" type="text" placeholder="اسم الموظف المسؤول عن المتابعة" />
+          </div>
+          <div class="form-group">
+            <label for="dr-category">التصنيف</label>
+            <select id="dr-category" class="select">
+              <option value="تعهدات">تعهدات</option>
+              <option value="وفاة">وفاة</option>
+              <option value="الهلال الأحمر">الهلال الأحمر</option>
+              <option value="مضاعفات">مضاعفات</option>
+              <option value="شكوى">شكوى</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="dr-phone">رقم الجوال</label>
+            <input id="dr-phone" class="input" type="text" placeholder="مثال: 05XXXXXXXX" dir="ltr" />
+          </div>
+          <div class="form-group">
+            <label for="dr-notes">ملاحظات المتابعة</label>
+            <textarea id="dr-notes" class="textarea" style="min-height:46px;" placeholder="تفاصيل التواصل، رقم الإيصال، وعد السداد..."></textarea>
+          </div>
+        </div>
+
+        <button type="submit" id="dr-save-btn" class="btn btn-primary btn-block">حفظ التحديث وتسجيله في السجل</button>
+      </form>
+
+      <div>
+        <h4 style="font-size:13px;color:var(--primary);margin-bottom:8px;">سجل الحركات التاريخي لهذه الحالة</h4>
+        <div id="dr-timeline" class="timeline"></div>
+      </div>
+    </div>
+    <div class="drawer-footer">
+      <button type="button" class="btn btn-danger btn-sm hidden" id="dr-delete-btn">حذف الحالة</button>
+      <button type="button" class="btn btn-teal btn-sm hidden" id="dr-restore-btn">استعادة الحالة</button>
+      <button type="button" class="btn btn-outline btn-sm" id="dr-close-2" style="margin-right:auto;">إغلاق</button>
+    </div>
+  </aside>
+
+  <!-- ═══ ADD CASE MANUALLY MODAL ═══ -->
+  <div id="add-case-modal" class="modal hidden">
+    <div class="modal-header">
+      <h3>إضافة حالة مريض جديدة يدوياً</h3>
+      <button class="btn btn-sm btn-outline" data-close-modal="add-case-modal">×</button>
+    </div>
+    <form id="add-case-form">
+      <div class="modal-body">
+        <div class="form-row">
+          <div class="form-group">
+            <label>رقم الملف الطبي (MRN)</label>
+            <input id="ac-mrn" class="input" type="text" placeholder="مثال: 763253" />
+          </div>
+          <div class="form-group">
+            <label>رقم الحلقة (EPS)</label>
+            <input id="ac-eps" class="input" type="text" placeholder="مثال: 1" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label>اسم المريض</label>
+          <input id="ac-name" class="input" type="text" required placeholder="الاسم الكامل للمريض" />
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>تاريخ الدخول (ميلادي أو هجري)</label>
+            <input id="ac-adm" class="input" type="text" placeholder="DD/MM/YYYY أو 15/08/1447" />
+          </div>
+          <div class="form-group">
+            <label>تاريخ الخروج (ميلادي أو هجري)</label>
+            <input id="ac-disch" class="input" type="text" placeholder="DD/MM/YYYY أو 18/08/1447" />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>المبلغ المستحق</label>
+            <input id="ac-bal" class="input" type="number" step="0.01" min="0" value="0" required />
+          </div>
+          <div class="form-group">
+            <label>التصنيف</label>
+            <select id="ac-category" class="select">
+              <option value="تعهدات">تعهدات</option>
+              <option value="وفاة">وفاة</option>
+              <option value="الهلال الأحمر">الهلال الأحمر</option>
+              <option value="مضاعفات">مضاعفات</option>
+              <option value="شكوى">شكوى</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>حالة المتابعة</label>
+            <select id="ac-status" class="select"></select>
+          </div>
+          <div class="form-group">
+            <label>رقم الجوال</label>
+            <input id="ac-phone" class="input" type="text" placeholder="05XXXXXXXX" dir="ltr" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label>ملاحظات</label>
+          <input id="ac-notes" class="input" type="text" placeholder="ملاحظات اختيارية..." />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" data-close-modal="add-case-modal">إلغاء</button>
+        <button type="submit" class="btn btn-primary">حفظ الحالة</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- ═══ RECONCILIATION MODAL (PREVIEW & APPLY) ═══ -->
+  <div id="reconcile-modal" class="modal hidden" style="width:min(1040px,96vw);max-height:92vh;">
+    <div class="modal-header" style="background:#e6f0f8;border-bottom-color:#93c5fd;">
+      <h3>مطابقة وتحديث الأرصدة (Reconciliation)</h3>
+      <button class="btn btn-sm btn-outline" data-close-modal="reconcile-modal">×</button>
+    </div>
+    <div class="modal-body">
+      <p style="font-size:12.5px;color:#334155;margin-bottom:12px;">
+        ارفع ملف Excel أو CSV يحتوي على أرصدة المستشفى الحالية. سيقوم النظام بمطابقة الحالات <strong>الموجودة في النظام فقط</strong> (دون إضافة أي مريض جديد) وعرض معاينة كاملة قبل تعديل قاعدة البيانات.
+      </p>
+
+      <div class="dropzone" id="rec-dropzone">
+        <div style="font-weight:700;color:var(--primary);margin-bottom:4px;">اضغط لاختيار ملف المطابقة أو اسحبه هنا</div>
+        <div style="font-size:11.5px;color:var(--text-muted);">يدعم صيغ: .xlsx, .xls, .csv بأي اسم ملف</div>
+        <input type="file" id="rec-file-input" accept=".xlsx,.xlsm,.xls,.csv" class="hidden" />
+      </div>
+
+      <div id="rec-loading" class="hidden" style="text-align:center;padding:18px;font-weight:700;color:var(--primary);">
+        جاري تحليل ملف المطابقة ومقارنته بالحالات الموجودة بالنظام...
+      </div>
+      <div id="rec-error" class="login-error hidden" style="margin-top:12px;"></div>
+
+      <div id="rec-preview-area" class="hidden" style="margin-top:14px;">
+        <div id="rec-extra-banner" style="background:#e0f2fe;border:1px solid #7dd3fc;color:#075985;padding:9px 12px;border-radius:8px;font-size:12.5px;font-weight:600;margin-bottom:10px;"></div>
+        <div class="import-stats" id="rec-summary-stats" style="grid-template-columns:repeat(auto-fit,minmax(145px,1fr));margin-bottom:12px;"></div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;gap:10px;flex-wrap:wrap;">
+          <strong style="font-size:13px;color:var(--primary);">معاينة الحالات المتأثرة قبل الاعتماد (<span id="rec-selected-count">0</span> محددة)</strong>
+          <div style="display:flex;gap:8px;font-size:11.5px;">
+            <button type="button" class="btn btn-outline btn-sm" id="rec-select-exact">تحديد المطابقات الصحيحة فقط</button>
+            <button type="button" class="btn btn-outline btn-sm" id="rec-unselect-all">إلغاء تحديد الكل</button>
+          </div>
+        </div>
+
+        <div class="table-wrap" style="max-height:42vh;border:1px solid var(--border);border-radius:8px;">
+          <table>
+            <thead>
+              <tr>
+                <th>اختيار</th>
+                <th>MRN</th>
+                <th>EPS</th>
+                <th>اسم المريض</th>
+                <th>المستحق الأصلي</th>
+                <th>المتبقي السابق</th>
+                <th>المتبقي الجديد</th>
+                <th>المحصّل (الفرق)</th>
+                <th>ملاحظة</th>
+              </tr>
+            </thead>
+            <tbody id="rec-preview-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer" style="justify-content:space-between;">
+      <span style="font-size:11.5px;color:#166534;font-weight:600;">يتم أخذ نسخة احتياطية تلقائية في مجلد backups قبل تطبيق أي تعديل.</span>
+      <div style="display:flex;gap:8px;">
+        <button type="button" class="btn btn-outline" data-close-modal="reconcile-modal">إلغاء</button>
+        <button type="button" class="btn btn-primary" id="btn-apply-reconcile" disabled>اعتماد وتطبيق المطابقة</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ IMPORT MODAL ═══ -->
+  <div id="import-modal" class="modal hidden">
+    <div class="modal-header">
+      <h3>استيراد ودمج ملف Excel / CSV</h3>
+      <button class="btn btn-sm btn-outline" data-close-modal="import-modal">×</button>
+    </div>
+    <div class="modal-body">
+      <p style="font-size:12.5px;color:var(--text-muted);margin-bottom:12px;">
+        يتم استيراد <strong>جميع الصفوف غير الفارغة</strong> كما هي دون حذف أي صف ناقص (مع حفظ التواريخ الهجرية بعد تحويلها لميلادي، والأعمدة الإضافية داخل <code>raw_data</code>). تُتخطى فقط الصفوف الفارغة بنسبة 100%.
+      </p>
+      <div class="dropzone" id="import-dropzone">
+        <div style="font-weight:700;color:var(--primary);margin-bottom:4px;">اضغط لاختيار ملف أو اسحبه هنا</div>
+        <div style="font-size:11.5px;color:var(--text-muted);">يدعم صيغ: .xlsx, .xls, .csv بأي اسم ملف</div>
+        <input type="file" id="import-file-input" accept=".xlsx,.xlsm,.xls,.csv" class="hidden" />
+      </div>
+      <div id="import-status" class="hidden" style="margin-top:12px;"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" data-close-modal="import-modal">إغلاق</button>
+    </div>
+  </div>
+
+  <!-- ═══ PRINT ORIENTATION MODAL ═══ -->
+  <div id="print-modal" class="modal hidden">
+    <div class="modal-header">
+      <h3>طباعة تقرير للإدارة</h3>
+      <button class="btn btn-sm btn-outline" data-close-modal="print-modal">×</button>
+    </div>
+    <div class="modal-body">
+      <p style="font-size:12.5px;color:var(--text-muted);margin-bottom:14px;">
+        اختر نوع التقرير واتجاه الصفحة. يتم إخفاء روابط المتصفح والتاريخ التلقائي وترقيم الصفحات بشكل نظيف في الأسفل.
+      </p>
+      <div class="form-group">
+        <label>محتوى التقرير</label>
+        <select id="print-scope" class="select">
+          <option value="cases">تقرير الحالات المفلترة حالياً</option>
+          <option value="categories_summary">تقرير ملخص التصنيفات</option>
+          <option value="yearly_discharge">تقرير التوزيع السنوي حسب سنة الخروج</option>
+          <option value="monthly">تقرير التوزيع الشهري والسنوي</option>
+          <option value="duplicates">تقرير المرضى المكررين فقط</option>
+        </select>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px;">
+        <button class="btn btn-primary" id="btn-print-portrait" style="padding:14px;">
+          طباعة عمودية (Portrait)
+        </button>
+        <button class="btn btn-teal" id="btn-print-landscape" style="padding:14px;">
+          طباعة أفقية (Landscape)
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ BACKUP & RESTORE MODAL ═══ -->
+  <div id="backup-modal" class="modal hidden">
+    <div class="modal-header">
+      <h3>النسخ الاحتياطي واستعادة قاعدة البيانات (SQLite)</h3>
+      <button class="btn btn-sm btn-outline" data-close-modal="backup-modal">×</button>
+    </div>
+    <div class="modal-body">
+      <div style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap;">
+        <button class="btn btn-primary" id="btn-download-backup">إنشاء وتحميل نسخة احتياطية الآن</button>
+        <label class="btn btn-danger" style="cursor:pointer;">
+          استعادة من ملف (.db)
+          <input type="file" id="restore-file-input" accept=".db,.sqlite,.sqlite3" class="hidden" />
+        </label>
+      </div>
+      <h4 style="font-size:13px;color:var(--primary);margin-bottom:8px;">آخر النسخ المحفوظة محلياً</h4>
+      <div id="backups-list" style="font-size:12px;"></div>
+      <div style="margin-top:18px;padding-top:14px;border-top:1px solid #fecaca;">
+        <h4 style="font-size:13px;color:#b91c1c;margin-bottom:6px;">منطقة الخطر (مدير النظام فقط)</h4>
+        <p style="font-size:11.5px;color:#64748b;margin-bottom:10px;">
+          يمسح جميع بيانات المرضى والحالات وسجل الحركات وسجل الاستيراد فقط، مع الحفاظ الكامل على المستخدمين وكلمات المرور والصلاحيات (وتُؤخذ نسخة احتياطية تلقائية قبل المسح).
+        </p>
+        <button class="btn btn-danger" id="btn-reset-all-data">مسح جميع بيانات المرضى</button>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" data-close-modal="backup-modal">إغلاق</button>
+    </div>
+  </div>
+
+  <!-- ═══ CATEGORIES MANAGEMENT MODAL ═══ -->
+  <div id="categories-modal" class="modal hidden" style="width:min(620px,95vw);">
+    <div class="modal-header">
+      <h3>إدارة التصنيفات والألوان</h3>
+      <button class="btn btn-sm btn-outline" data-close-modal="categories-modal">×</button>
+    </div>
+    <div class="modal-body">
+      <form id="cat-form" style="background:#f8fafc;border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:14px;">
+        <input type="hidden" id="cat-id" />
+        <div class="form-row">
+          <div class="form-group" style="margin-bottom:8px;">
+            <label>اسم التصنيف</label>
+            <input id="cat-name" class="input" type="text" required placeholder="مثال: تأمين خاص / مراجعة طبية" />
+          </div>
+          <div class="form-group" style="margin-bottom:8px;">
+            <label>ألوان مقترحة سريعة</label>
+            <div id="cat-presets" style="display:flex;gap:6px;flex-wrap:wrap;padding-top:4px;"></div>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group" style="margin-bottom:8px;">
+            <label>لون خلفية الصف</label>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <input id="cat-bg-color" type="color" value="#e0f2fe" style="width:44px;height:34px;border:1px solid #cbd5e1;border-radius:6px;cursor:pointer;" />
+              <input id="cat-bg-hex" class="input" type="text" value="#e0f2fe" dir="ltr" style="max-width:110px;" />
+            </div>
+          </div>
+          <div class="form-group" style="margin-bottom:8px;">
+            <label>لون الشريط الجانبي (RTL)</label>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <input id="cat-border-color" type="color" value="#0284c7" style="width:44px;height:34px;border:1px solid #cbd5e1;border-radius:6px;cursor:pointer;" />
+              <input id="cat-border-hex" class="input" type="text" value="#0284c7" dir="ltr" style="max-width:110px;" />
+            </div>
+          </div>
+        </div>
+        <div id="cat-live-preview" style="margin:8px 0 10px;padding:8px 12px;border-radius:6px;border:1px solid #cbd5e1;border-right:4px solid #0284c7;background:#e0f2fe;font-size:12.5px;display:flex;justify-content:space-between;align-items:center;">
+          <span><strong>معاينة شكل الصف:</strong> اسم المريض التجريبي — MRN: 123456</span>
+          <span id="cat-preview-badge" style="font-weight:700;">التصنيف الجديد</span>
+        </div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;">
+          <button type="button" class="btn btn-outline btn-sm hidden" id="cat-cancel-edit">إلغاء التعديل</button>
+          <button type="submit" class="btn btn-primary btn-sm" id="cat-submit-btn">+ إضافة تصنيف</button>
+        </div>
+      </form>
+
+      <h4 style="font-size:13px;color:var(--primary);margin-bottom:8px;">التصنيفات الحالية</h4>
+      <div id="categories-list" style="display:flex;flex-direction:column;gap:6px;max-height:240px;overflow-y:auto;"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" data-close-modal="categories-modal">إغلاق</button>
+    </div>
+  </div>
+
+  <!-- ═══ RESET ALL DATA CONFIRM MODAL (ADMIN ONLY) ═══ -->
+  <div id="reset-all-modal" class="modal hidden">
+    <div class="modal-header" style="background:#fef2f2;border-bottom-color:#fecaca;">
+      <h3 style="color:#991b1b;">تحذير: حذف جميع بيانات المرضى</h3>
+      <button class="btn btn-sm btn-outline" data-close-modal="reset-all-modal">×</button>
+    </div>
+    <div class="modal-body">
+      <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:12px;margin-bottom:14px;color:#7f1d1d;font-size:12.5px;">
+        <div style="font-weight:700;margin-bottom:6px;">سيتم حذف جميع بيانات الجداول التالية نهائياً:</div>
+        <ul style="margin-right:18px;line-height:1.7;">
+          <li>جميع حالات وسجلات المرضى</li>
+          <li>سجل الحركات التاريخي (Audit Log)</li>
+          <li>سجل عمليات الاستيراد السابقة</li>
+        </ul>
+        <div style="margin-top:8px;font-weight:600;color:#166534;">سيتم الاحتفاظ الكامل بحسابات المستخدمين وكلمات المرور والصلاحيات.</div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;">
+        <div class="stat-box" style="background:#fff7ed;border-color:#fed7aa;">
+          <div class="n" id="ra-count" style="color:#9a3412;">0</div>
+          <div class="l">عدد السجلات الحالية</div>
+        </div>
+        <div class="stat-box" style="background:#fef2f2;border-color:#fecaca;">
+          <div class="n" id="ra-total-due" style="color:#991b1b;font-size:17px;">0.00</div>
+          <div class="l">إجمالي المبالغ المستحقة</div>
+        </div>
+      </div>
+
+      <label class="check-row" style="margin-bottom:14px;padding:9px 11px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;">
+        <input type="checkbox" id="ra-create-backup" checked />
+        <span style="font-weight:600;color:#166534;">أخذ نسخة احتياطية من قاعدة البيانات تلقائياً قبل الحذف</span>
+      </label>
+
+      <div class="form-group" style="margin-bottom:0;">
+        <label for="ra-confirm-input">للتأكيد، اكتب كلمة <strong>حذف</strong> أو <strong>DELETE</strong>:</label>
+        <input id="ra-confirm-input" class="input" type="text" placeholder="حذف" autocomplete="off" />
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-outline" data-close-modal="reset-all-modal">إلغاء</button>
+      <button type="button" class="btn" id="btn-confirm-reset-all" disabled style="background:#dc2626;color:#fff;">تأكيد الحذف النهائي</button>
+    </div>
+  </div>
+
+  <!-- ═══ CHANGE PASSWORD MODAL ═══ -->
+  <div id="pwd-modal" class="modal hidden">
+    <div class="modal-header">
+      <h3>تغيير كلمة المرور</h3>
+      <button class="btn btn-sm btn-outline" data-close-modal="pwd-modal">×</button>
+    </div>
+    <form id="pwd-form">
+      <div class="modal-body">
+        <div class="form-group">
+          <label>كلمة المرور الحالية</label>
+          <input id="pwd-current" class="input" type="password" required />
+        </div>
+        <div class="form-group">
+          <label>كلمة المرور الجديدة (4 أحرف على الأقل)</label>
+          <input id="pwd-new" class="input" type="password" minlength="4" required />
+        </div>
+        <div class="form-group">
+          <label>تأكيد كلمة المرور الجديدة</label>
+          <input id="pwd-confirm" class="input" type="password" minlength="4" required />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" data-close-modal="pwd-modal">إلغاء</button>
+        <button type="submit" class="btn btn-primary">حفظ كلمة المرور</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- ═══ USER CREATE / EDIT MODAL ═══ -->
+  <div id="user-modal" class="modal hidden">
+    <div class="modal-header">
+      <h3 id="user-modal-title">إضافة مستخدم جديد</h3>
+      <button class="btn btn-sm btn-outline" data-close-modal="user-modal">×</button>
+    </div>
+    <form id="user-form">
+      <div class="modal-body">
+        <input type="hidden" id="u-id" />
+        <div class="form-row">
+          <div class="form-group">
+            <label>اسم المستخدم (للدخول)</label>
+            <input id="u-username" class="input" type="text" required />
+          </div>
+          <div class="form-group">
+            <label>الاسم الكامل للعرض</label>
+            <input id="u-display-name" class="input" type="text" required />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>الدور</label>
+            <select id="u-role" class="select">
+              <option value="collector">موظف متابعة / تحصيل</option>
+              <option value="readonly">عرض فقط</option>
+              <option value="admin">مدير النظام</option>
+            </select>
+          </div>
+          <div class="form-group" id="u-pwd-wrap">
+            <label>كلمة المرور</label>
+            <input id="u-password" class="input" type="password" minlength="4" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="check-row">
+            <input type="checkbox" id="u-active" checked />
+            <span>الحساب نشط</span>
+          </label>
+        </div>
+        <div class="form-group">
+          <label>صلاحيات فردية (لموظف المتابعة / التحصيل)</label>
+          <div class="perms-grid" id="u-perms-grid">
+            <label class="check-row"><input type="checkbox" id="u-can-import" /><span>السماح باستيراد Excel</span></label>
+            <label class="check-row"><input type="checkbox" id="u-can-edit" checked /><span>السماح بتعديل المتابعة</span></label>
+            <label class="check-row"><input type="checkbox" id="u-can-edit-category" /><span>السماح بتعديل التصنيف</span></label>
+            <label class="check-row"><input type="checkbox" id="u-can-manage-categories" /><span>السماح بإضافة وإدارة التصنيفات</span></label>
+            <label class="check-row"><input type="checkbox" id="u-can-print" /><span>السماح بالطباعة</span></label>
+            <label class="check-row"><input type="checkbox" id="u-can-export" /><span>السماح بتصدير Excel</span></label>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" data-close-modal="user-modal">إلغاء</button>
+        <button type="submit" class="btn btn-primary">حفظ</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- ═══ RESET PASSWORD MODAL (ADMIN) ═══ -->
+  <div id="reset-pwd-modal" class="modal hidden">
+    <div class="modal-header">
+      <h3>إعادة تعيين كلمة مرور المستخدم</h3>
+      <button class="btn btn-sm btn-outline" data-close-modal="reset-pwd-modal">×</button>
+    </div>
+    <form id="reset-pwd-form">
+      <div class="modal-body">
+        <input type="hidden" id="rp-user-id" />
+        <p id="rp-user-label" style="margin-bottom:12px;font-weight:600;"></p>
+        <div class="form-group">
+          <label>كلمة المرور المؤقتة الجديدة</label>
+          <input id="rp-new-password" class="input" type="password" minlength="4" required />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" data-close-modal="reset-pwd-modal">إلغاء</button>
+        <button type="submit" class="btn btn-primary">تعيين وإنهاء جلسات المستخدم</button>
+      </div>
+    </form>
+  </div>
+
+  <div id="toast-container" class="toast-container no-print"></div>
+
+  <script src="/static/js/api.js"></script>
+  <script src="/static/js/charts.js"></script>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>
