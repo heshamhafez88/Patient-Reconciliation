@@ -499,21 +499,29 @@
           </div>
         </div>
 
+        <div class="form-group">
+          <label for="dr-status">حالة المتابعة</label>
+          <select id="dr-status" class="select"></select>
+        </div>
+
         <div class="form-row">
-          <div class="form-group">
-            <label for="dr-status">حالة المتابعة</label>
-            <select id="dr-status" class="select"></select>
-          </div>
-          <div class="form-group">
+          <div class="form-group" style="margin-bottom:6px;">
             <label for="dr-collected">المبلغ المحصّل حتى الآن</label>
+            <input id="dr-collected" class="input" type="number" step="0.01" min="0" required />
+          </div>
+          <div class="form-group" style="margin-bottom:6px;">
+            <label for="dr-system-remaining">المبلغ المتبقي في السيستم حتى الآن</label>
             <div style="display:flex;gap:6px;">
-              <input id="dr-collected" class="input" type="number" step="0.01" min="0" required />
+              <input id="dr-system-remaining" class="input" type="number" step="0.01" min="0" placeholder="0.00" />
               <button type="button" class="btn btn-outline btn-sm" id="dr-btn-full-paid" title="تعيين كامل المبلغ">كامل</button>
             </div>
           </div>
         </div>
+        <div id="dr-rem-warning" class="hidden" style="color:#b91c1c;background:#fee2e2;border:1px solid #fecaca;border-radius:6px;padding:6px 10px;font-size:12px;font-weight:700;margin-bottom:10px;">
+          المبلغ المتبقي أكبر من المستحق الأصلي
+        </div>
 
-        <div class="remaining-preview" style="margin-bottom:12px;">
+        <div class="remaining-preview" id="dr-rem-preview-box" style="margin-bottom:12px;">
           <span>الرصيد المتبقي (يحسب تلقائياً):</span>
           <span id="dr-rem-preview" class="num">0.00</span>
         </div>
