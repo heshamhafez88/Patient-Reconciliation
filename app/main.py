@@ -131,6 +131,7 @@ class UserCreateRequest(BaseModel):
     can_view_reports: bool = False
     can_add_manual_case: bool = False
     can_view_dashboard_kpis: bool = False
+    can_edit_amounts: bool = False
     can_print: bool = False
     can_export: bool = False
 
@@ -146,6 +147,7 @@ class UserUpdateRequest(BaseModel):
     can_view_reports: Optional[bool] = None
     can_add_manual_case: Optional[bool] = None
     can_view_dashboard_kpis: Optional[bool] = None
+    can_edit_amounts: Optional[bool] = None
     can_print: Optional[bool] = None
     can_export: Optional[bool] = None
 
@@ -1092,6 +1094,11 @@ def update_followup(
 
         old_collected = round(_safe_float(row["collected_amount"]), 2)
         new_collected = round(_safe_float(payload.collected_amount), 2)
+        if (abs(new_bal - old_bal) >= 0.005 or abs(new_collected - old_collected) >= 0.005) and not user["permissions"].get("can_edit_amounts", False):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="ليس لديك صلاحية تعديل المبالغ المالية",
+            )
         if new_collected > new_bal:
             raise HTTPException(
                 status_code=400,
@@ -1459,6 +1466,8 @@ async def reconcile_preview_endpoint(
     file: UploadFile = File(...),
     user: dict = Depends(require_permission("can_import", "ليس لديك صلاحية لمطابقة الأرصدة")),
 ):
+    if not user["permissions"].get("can_edit_amounts", False):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="ليس لديك صلاحية تعديل المبالغ المالية")
     filename = file.filename or "reconcile.xlsx"
     if Path(filename).suffix.lower() not in (".xlsx", ".xlsm", ".xls", ".csv"):
         raise HTTPException(status_code=400, detail="يرجى رفع ملف Excel (.xlsx / .xls) أو CSV")
@@ -1484,6 +1493,8 @@ def reconcile_apply_endpoint(
     payload: ReconcileApplyRequest,
     user: dict = Depends(require_permission("can_import", "ليس لديك صلاحية لاعتماد مطابقة الأرصدة")),
 ):
+    if not user["permissions"].get("can_edit_amounts", False):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="ليس لديك صلاحية تعديل المبالغ المالية")
     conn = get_db()
     try:
         res = apply_reconciliation(
@@ -1763,9 +1774,9 @@ def create_user(payload: UserCreateRequest, user: dict = Depends(require_admin))
 
         ts = now_str()
         if payload.role == "admin":
-            perms = (1, 1, 1, 1, 1, 1, 1, 1, 1)
+            perms = (1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
         elif payload.role == "readonly":
-            perms = (0, 0, 0, 0, 0, 0, 0, 0, 0)
+            perms = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
         else:
             perms = (
                 int(payload.can_import),
@@ -1775,6 +1786,7 @@ def create_user(payload: UserCreateRequest, user: dict = Depends(require_admin))
                 int(payload.can_view_reports),
                 int(payload.can_add_manual_case),
                 int(payload.can_view_dashboard_kpis),
+                int(payload.can_edit_amounts),
                 int(payload.can_print),
                 int(payload.can_export),
             )
@@ -1785,9 +1797,9 @@ def create_user(payload: UserCreateRequest, user: dict = Depends(require_admin))
                 username, display_name, password_hash, role, is_active,
                 must_change_password, can_import, can_edit_followup,
                 can_edit_category, can_manage_categories,
-                can_view_reports, can_add_manual_case, can_view_dashboard_kpis,
+                can_view_reports, can_add_manual_case, can_view_dashboard_kpis, can_edit_amounts,
                 can_print, can_export, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 username,
@@ -1833,9 +1845,9 @@ def update_user(target_id: int, payload: UserUpdateRequest, user: dict = Depends
 
         new_name = payload.display_name.strip() if payload.display_name is not None else target["display_name"]
         if new_role == "admin":
-            c_imp = c_edit = c_cat = c_mcat = c_rep = c_add = c_kpi = c_prn = c_exp = 1
+            c_imp = c_edit = c_cat = c_mcat = c_rep = c_add = c_kpi = c_amt = c_prn = c_exp = 1
         elif new_role == "readonly":
-            c_imp = c_edit = c_cat = c_mcat = c_rep = c_add = c_kpi = c_prn = c_exp = 0
+            c_imp = c_edit = c_cat = c_mcat = c_rep = c_add = c_kpi = c_amt = c_prn = c_exp = 0
         else:
             c_imp = int(payload.can_import) if payload.can_import is not None else target["can_import"]
             c_edit = int(payload.can_edit_followup) if payload.can_edit_followup is not None else target["can_edit_followup"]
@@ -1844,6 +1856,7 @@ def update_user(target_id: int, payload: UserUpdateRequest, user: dict = Depends
             c_rep = int(payload.can_view_reports) if payload.can_view_reports is not None else int(target["can_view_reports"] or 0)
             c_add = int(payload.can_add_manual_case) if payload.can_add_manual_case is not None else int(target["can_add_manual_case"] or 0)
             c_kpi = int(payload.can_view_dashboard_kpis) if payload.can_view_dashboard_kpis is not None else int(target["can_view_dashboard_kpis"] or 0)
+            c_amt = int(payload.can_edit_amounts) if payload.can_edit_amounts is not None else int(target["can_edit_amounts"] or 0)
             c_prn = int(payload.can_print) if payload.can_print is not None else target["can_print"]
             c_exp = int(payload.can_export) if payload.can_export is not None else target["can_export"]
 
@@ -1853,12 +1866,12 @@ def update_user(target_id: int, payload: UserUpdateRequest, user: dict = Depends
             UPDATE users
             SET display_name = ?, role = ?, is_active = ?,
                 can_import = ?, can_edit_followup = ?, can_edit_category = ?, can_manage_categories = ?,
-                can_view_reports = ?, can_add_manual_case = ?, can_view_dashboard_kpis = ?,
+                can_view_reports = ?, can_add_manual_case = ?, can_view_dashboard_kpis = ?, can_edit_amounts = ?,
                 can_print = ?, can_export = ?,
                 updated_at = ?
             WHERE id = ?
             """,
-            (new_name, new_role, new_active, c_imp, c_edit, c_cat, c_mcat, c_rep, c_add, c_kpi, c_prn, c_exp, ts, target_id),
+            (new_name, new_role, new_active, c_imp, c_edit, c_cat, c_mcat, c_rep, c_add, c_kpi, c_amt, c_prn, c_exp, ts, target_id),
         )
         if not new_active:
             conn.execute("DELETE FROM sessions WHERE user_id = ?", (target_id,))
@@ -1873,7 +1886,7 @@ def update_user(target_id: int, payload: UserUpdateRequest, user: dict = Depends
                 f"تعديل {target['username']} ({new_name}) | الدور: {ROLE_LABELS[new_role]} | "
                 f"الحالة: {'نشط' if new_active else 'موقوف'} | "
                 f"الصلاحيات: استيراد={c_imp}, تعديل={c_edit}, تصنيف={c_cat}, إدارة_تصنيفات={c_mcat}, "
-                f"تقارير={c_rep}, إضافة_يدوية={c_add}, مؤشرات={c_kpi}, طباعة={c_prn}, تصدير={c_exp}"
+                f"تقارير={c_rep}, إضافة_يدوية={c_add}, مؤشرات={c_kpi}, تعديل_مبالغ={c_amt}, طباعة={c_prn}, تصدير={c_exp}"
             ),
         )
         conn.commit()
