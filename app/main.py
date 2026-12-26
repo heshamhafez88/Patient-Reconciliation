@@ -128,6 +128,9 @@ class UserCreateRequest(BaseModel):
     can_edit_followup: bool = False
     can_edit_category: bool = False
     can_manage_categories: bool = False
+    can_view_reports: bool = False
+    can_add_manual_case: bool = False
+    can_view_dashboard_kpis: bool = False
     can_print: bool = False
     can_export: bool = False
 
@@ -140,6 +143,9 @@ class UserUpdateRequest(BaseModel):
     can_edit_followup: Optional[bool] = None
     can_edit_category: Optional[bool] = None
     can_manage_categories: Optional[bool] = None
+    can_view_reports: Optional[bool] = None
+    can_add_manual_case: Optional[bool] = None
+    can_view_dashboard_kpis: Optional[bool] = None
     can_print: Optional[bool] = None
     can_export: Optional[bool] = None
 
@@ -622,19 +628,18 @@ def list_cases(
             ).fetchall()
         ]
 
-        # KPIs exclude bottom summary total rows so sums are never doubled
-        data_rows = [r for r in rows if not int(r.get("is_total_row") or 0)]
-        total_cases = len(data_rows)
-        unique_mrns = {r["mrn"] for r in data_rows if r.get("mrn")}
-        dup_mrns = {r["mrn"] for r in data_rows if r.get("mrn") and int(r.get("mrn_count") or 1) > 1}
-        total_due = round(sum(_safe_float(r.get("bal_to_be_paid")) for r in data_rows), 2)
-        total_collected = round(sum(_safe_float(r.get("collected_amount")) for r in data_rows), 2)
-        total_remaining = round(sum(_safe_float(r.get("remaining_amount")) for r in data_rows), 2)
-        collection_rate = round((total_collected / total_due) * 100, 1) if total_due > 0 else 0.0
-
-        return {
-            "cases": rows,
-            "kpis": {
+        can_view_kpis = bool(user["permissions"].get("can_view_dashboard_kpis", False))
+        if can_view_kpis:
+            # KPIs exclude bottom summary total rows so sums are never doubled
+            data_rows = [r for r in rows if not int(r.get("is_total_row") or 0)]
+            total_cases = len(data_rows)
+            unique_mrns = {r["mrn"] for r in data_rows if r.get("mrn")}
+            dup_mrns = {r["mrn"] for r in data_rows if r.get("mrn") and int(r.get("mrn_count") or 1) > 1}
+            total_due = round(sum(_safe_float(r.get("bal_to_be_paid")) for r in data_rows), 2)
+            total_collected = round(sum(_safe_float(r.get("collected_amount")) for r in data_rows), 2)
+            total_remaining = round(sum(_safe_float(r.get("remaining_amount")) for r in data_rows), 2)
+            collection_rate = round((total_collected / total_due) * 100, 1) if total_due > 0 else 0.0
+            kpis_payload = {
                 "total_cases": total_cases,
                 "unique_patients": len(unique_mrns),
                 "duplicate_mrns": len(dup_mrns),
@@ -643,7 +648,14 @@ def list_cases(
                 "total_collected": total_collected,
                 "total_remaining": total_remaining,
                 "collection_rate": collection_rate,
-            },
+            }
+        else:
+            kpis_payload = None
+
+        return {
+            "cases": rows,
+            "kpis": kpis_payload,
+            "missing_data_count": int(missing_total_all),
             "category_counts": cat_counts,
             "categories_meta": categories_meta,
             "filters": {
@@ -666,8 +678,15 @@ def reports_summary(
     search: Optional[str] = Query(None),
     duplicates_only: bool = Query(False),
     missing_only: bool = Query(False),
+    periodic_only: bool = Query(False),
     user: dict = Depends(get_current_user),
 ):
+    can_view_reports = bool(user["permissions"].get("can_view_reports", False))
+    if periodic_only and not can_view_reports:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="ليس لديك صلاحية لعرض التقرير الشهري والسنوي",
+        )
     conn = get_db()
     try:
         sql, params = _build_cases_query(
@@ -825,8 +844,8 @@ def reports_summary(
             cm["total_remaining"] = round(cm["total_remaining"] + _safe_float(r.get("remaining_amount")), 2)
 
         return {
-            "monthly": monthly,
-            "yearly": yearly,
+            "monthly": monthly if can_view_reports else [],
+            "yearly": yearly if can_view_reports else [],
             "by_status": list(status_map.values()),
             "by_category": list(cat_map.values()),
             "top_remaining": top_remaining_out,
@@ -906,7 +925,7 @@ def _compute_missing_fields(
 @app.post("/api/cases")
 def create_case_manual(
     payload: CaseCreateRequest,
-    user: dict = Depends(require_permission("can_edit_followup", "ليس لديك صلاحية لإضافة حالات جديدة")),
+    user: dict = Depends(require_permission("can_add_manual_case", "ليس لديك صلاحية لإضافة حالة يدوياً")),
 ):
     mrn = (payload.mrn or "").strip() or None
     eps = (payload.eps or "").strip() or None
@@ -1744,15 +1763,18 @@ def create_user(payload: UserCreateRequest, user: dict = Depends(require_admin))
 
         ts = now_str()
         if payload.role == "admin":
-            perms = (1, 1, 1, 1, 1, 1)
+            perms = (1, 1, 1, 1, 1, 1, 1, 1, 1)
         elif payload.role == "readonly":
-            perms = (0, 0, 0, 0, 0, 0)
+            perms = (0, 0, 0, 0, 0, 0, 0, 0, 0)
         else:
             perms = (
                 int(payload.can_import),
                 int(payload.can_edit_followup),
                 int(payload.can_edit_category),
                 int(payload.can_manage_categories),
+                int(payload.can_view_reports),
+                int(payload.can_add_manual_case),
+                int(payload.can_view_dashboard_kpis),
                 int(payload.can_print),
                 int(payload.can_export),
             )
@@ -1762,8 +1784,10 @@ def create_user(payload: UserCreateRequest, user: dict = Depends(require_admin))
             INSERT INTO users (
                 username, display_name, password_hash, role, is_active,
                 must_change_password, can_import, can_edit_followup,
-                can_edit_category, can_manage_categories, can_print, can_export, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)
+                can_edit_category, can_manage_categories,
+                can_view_reports, can_add_manual_case, can_view_dashboard_kpis,
+                can_print, can_export, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 username,
@@ -1809,14 +1833,17 @@ def update_user(target_id: int, payload: UserUpdateRequest, user: dict = Depends
 
         new_name = payload.display_name.strip() if payload.display_name is not None else target["display_name"]
         if new_role == "admin":
-            c_imp = c_edit = c_cat = c_mcat = c_prn = c_exp = 1
+            c_imp = c_edit = c_cat = c_mcat = c_rep = c_add = c_kpi = c_prn = c_exp = 1
         elif new_role == "readonly":
-            c_imp = c_edit = c_cat = c_mcat = c_prn = c_exp = 0
+            c_imp = c_edit = c_cat = c_mcat = c_rep = c_add = c_kpi = c_prn = c_exp = 0
         else:
             c_imp = int(payload.can_import) if payload.can_import is not None else target["can_import"]
             c_edit = int(payload.can_edit_followup) if payload.can_edit_followup is not None else target["can_edit_followup"]
             c_cat = int(payload.can_edit_category) if payload.can_edit_category is not None else int(target["can_edit_category"] or 0)
             c_mcat = int(payload.can_manage_categories) if payload.can_manage_categories is not None else int(target["can_manage_categories"] or 0)
+            c_rep = int(payload.can_view_reports) if payload.can_view_reports is not None else int(target["can_view_reports"] or 0)
+            c_add = int(payload.can_add_manual_case) if payload.can_add_manual_case is not None else int(target["can_add_manual_case"] or 0)
+            c_kpi = int(payload.can_view_dashboard_kpis) if payload.can_view_dashboard_kpis is not None else int(target["can_view_dashboard_kpis"] or 0)
             c_prn = int(payload.can_print) if payload.can_print is not None else target["can_print"]
             c_exp = int(payload.can_export) if payload.can_export is not None else target["can_export"]
 
@@ -1825,11 +1852,13 @@ def update_user(target_id: int, payload: UserUpdateRequest, user: dict = Depends
             """
             UPDATE users
             SET display_name = ?, role = ?, is_active = ?,
-                can_import = ?, can_edit_followup = ?, can_edit_category = ?, can_manage_categories = ?, can_print = ?, can_export = ?,
+                can_import = ?, can_edit_followup = ?, can_edit_category = ?, can_manage_categories = ?,
+                can_view_reports = ?, can_add_manual_case = ?, can_view_dashboard_kpis = ?,
+                can_print = ?, can_export = ?,
                 updated_at = ?
             WHERE id = ?
             """,
-            (new_name, new_role, new_active, c_imp, c_edit, c_cat, c_mcat, c_prn, c_exp, ts, target_id),
+            (new_name, new_role, new_active, c_imp, c_edit, c_cat, c_mcat, c_rep, c_add, c_kpi, c_prn, c_exp, ts, target_id),
         )
         if not new_active:
             conn.execute("DELETE FROM sessions WHERE user_id = ?", (target_id,))
@@ -1843,7 +1872,8 @@ def update_user(target_id: int, payload: UserUpdateRequest, user: dict = Depends
             details=(
                 f"تعديل {target['username']} ({new_name}) | الدور: {ROLE_LABELS[new_role]} | "
                 f"الحالة: {'نشط' if new_active else 'موقوف'} | "
-                f"الصلاحيات: استيراد={c_imp}, تعديل={c_edit}, طباعة={c_prn}, تصدير={c_exp}"
+                f"الصلاحيات: استيراد={c_imp}, تعديل={c_edit}, تصنيف={c_cat}, إدارة_تصنيفات={c_mcat}, "
+                f"تقارير={c_rep}, إضافة_يدوية={c_add}, مؤشرات={c_kpi}, طباعة={c_prn}, تصدير={c_exp}"
             ),
         )
         conn.commit()
