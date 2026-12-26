@@ -787,6 +787,68 @@ def test_new_three_rbac_permissions(client):
     assert client.post("/api/cases", headers=col_h, json={"mrn": "777888", "eps": "1", "patient_name": "مسموح", "bal_to_be_paid": 500}).status_code == 200
 
 
+def test_can_edit_amounts_rbac(client):
+    admin_h, _ = _login(client, "HISHAM", config.DEFAULT_ADMIN_PASSWORD)
+    c = client.post(
+        "/api/cases",
+        headers=admin_h,
+        json={"mrn": "500600", "eps": "1", "patient_name": "اختبار المبالغ", "bal_to_be_paid": 10000},
+    ).json()["case"]
+    cid = c["id"]
+
+    # Collector WITHOUT can_edit_amounts (default False)
+    u = client.post(
+        "/api/users",
+        headers=admin_h,
+        json={
+            "username": "col_noamt",
+            "display_name": "محصل بدون مبالغ",
+            "password": "Password1",
+            "role": "collector",
+            "can_edit_followup": True,
+            "can_import": True,
+        },
+    ).json()["user"]
+    assert u["can_edit_amounts"] is False
+    col_h, _ = _login(client, "col_noamt", "Password1")
+
+    # Can update status/phone/notes keeping same amounts
+    ok_upd = client.put(
+        f"/api/cases/{cid}/followup",
+        headers=col_h,
+        json={"followup_status": "تم التواصل", "collected_amount": 0, "bal_to_be_paid": 10000, "notes": "تم الاتصال"},
+    )
+    assert ok_upd.status_code == 200
+
+    # Cannot change collected_amount or bal_to_be_paid (403)
+    bad_col = client.put(
+        f"/api/cases/{cid}/followup",
+        headers=col_h,
+        json={"followup_status": "تم السداد جزئياً", "collected_amount": 2000, "bal_to_be_paid": 10000},
+    )
+    assert bad_col.status_code == 403
+    assert "المبالغ المالية" in bad_col.json()["detail"]
+
+    bad_bal = client.put(
+        f"/api/cases/{cid}/followup",
+        headers=col_h,
+        json={"followup_status": "تم التواصل", "collected_amount": 0, "bal_to_be_paid": 9000},
+    )
+    assert bad_bal.status_code == 403
+
+    # Cannot use reconcile even with can_import=True when can_edit_amounts=False
+    assert client.post("/api/reconcile/apply", headers=col_h, json={"filename": "r.csv", "items": []}).status_code == 403
+
+    # Admin enables can_edit_amounts -> now succeeds!
+    assert client.put(f"/api/users/{u['id']}", headers=admin_h, json={"can_edit_amounts": True}).status_code == 200
+    assert client.put(
+        f"/api/cases/{cid}/followup",
+        headers=col_h,
+        json={"followup_status": "تم السداد جزئياً", "collected_amount": 2000, "bal_to_be_paid": 10000},
+    ).status_code == 200
+
+
+
 
 
 
