@@ -494,7 +494,7 @@
             </div>
           </div>
           <div class="form-group" style="margin-bottom:0;">
-            <label for="dr-bal-input">المبلغ المستحق (Bal.to be paid)</label>
+            <label for="dr-bal-input">المبلغ المستحق (Bal.to be paid) <span id="lock-bal" class="hidden" style="color:#64748b;font-size:11px;">🔒 مقفل</span></label>
             <input id="dr-bal-input" class="input" type="number" step="0.01" min="0" />
           </div>
         </div>
@@ -506,11 +506,11 @@
 
         <div class="form-row">
           <div class="form-group" style="margin-bottom:6px;">
-            <label for="dr-collected">المبلغ المحصّل حتى الآن</label>
+            <label for="dr-collected">المبلغ المحصّل حتى الآن <span id="lock-col" class="hidden" style="color:#64748b;font-size:11px;">🔒 مقفل</span></label>
             <input id="dr-collected" class="input" type="number" step="0.01" min="0" required />
           </div>
           <div class="form-group" style="margin-bottom:6px;">
-            <label for="dr-system-remaining">المبلغ المتبقي في السيستم حتى الآن</label>
+            <label for="dr-system-remaining">المبلغ المتبقي في السيستم حتى الآن <span id="lock-rem" class="hidden" style="color:#64748b;font-size:11px;">🔒 مقفل</span></label>
             <div style="display:flex;gap:6px;">
               <input id="dr-system-remaining" class="input" type="number" step="0.01" min="0" placeholder="0.00" />
               <button type="button" class="btn btn-outline btn-sm" id="dr-btn-full-paid" title="تعيين كامل المبلغ">كامل</button>
@@ -969,6 +969,7 @@
             <label class="check-row"><input type="checkbox" id="u-can-view-reports" /><span>عرض وطباعة التقرير الشهري والسنوي</span></label>
             <label class="check-row"><input type="checkbox" id="u-can-add-manual-case" /><span>إضافة حالة يدوياً</span></label>
             <label class="check-row"><input type="checkbox" id="u-can-view-kpis" /><span>عرض مربعات مؤشرات الداشبورد (KPIs)</span></label>
+            <label class="check-row"><input type="checkbox" id="u-can-edit-amounts" /><span>السماح بتعديل المبالغ المالية (المستحق / المحصّل / المتبقي)</span></label>
             <label class="check-row"><input type="checkbox" id="u-can-print" /><span>السماح بالطباعة</span></label>
             <label class="check-row"><input type="checkbox" id="u-can-export" /><span>السماح بتصدير Excel</span></label>
           </div>
