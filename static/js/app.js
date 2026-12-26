@@ -170,7 +170,7 @@
     $('user-avatar').textContent = (u.display_name || u.username || 'U').trim().charAt(0);
 
     $('btn-open-import').classList.toggle('hidden', !p.can_import);
-    $('btn-open-reconcile').classList.toggle('hidden', !p.can_import);
+    $('btn-open-reconcile').classList.toggle('hidden', !(p.can_import && p.can_edit_amounts));
     $('btn-open-reset-all').classList.toggle('hidden', u.role !== 'admin');
     $('btn-open-add-case').classList.toggle('hidden', !p.can_add_manual_case);
     $('btn-open-categories').classList.toggle('hidden', !p.can_manage_categories);
@@ -799,8 +799,17 @@
 
       const canEdit = Boolean(state.user?.permissions?.can_edit_followup) && !c.is_deleted;
       const canEditCat = Boolean(state.user?.permissions?.can_edit_category) && !c.is_deleted;
-      ['dr-mrn', 'dr-eps', 'dr-edit-name', 'dr-adm-input', 'dr-disch-input', 'dr-bal-input', 'dr-status', 'dr-collected', 'dr-system-remaining', 'dr-btn-full-paid', 'dr-last-contact', 'dr-next-followup', 'dr-assigned', 'dr-phone', 'dr-notes', 'dr-save-btn'].forEach(id => {
+      const canEditAmounts = Boolean(state.user?.permissions?.can_edit_amounts) && canEdit;
+      ['dr-mrn', 'dr-eps', 'dr-edit-name', 'dr-adm-input', 'dr-disch-input', 'dr-status', 'dr-last-contact', 'dr-next-followup', 'dr-assigned', 'dr-phone', 'dr-notes', 'dr-save-btn'].forEach(id => {
         $(id).disabled = !canEdit;
+      });
+      ['dr-bal-input', 'dr-collected', 'dr-system-remaining'].forEach(id => {
+        $(id).disabled = !canEditAmounts;
+      });
+      $('dr-btn-full-paid').disabled = !canEditAmounts;
+      $('dr-btn-full-paid').classList.toggle('hidden', !canEditAmounts);
+      ['lock-bal', 'lock-col', 'lock-rem'].forEach(id => {
+        if ($(id)) $(id).classList.toggle('hidden', canEditAmounts);
       });
       $('dr-category').disabled = !canEditCat;
       $('dr-save-btn').classList.toggle('hidden', !canEdit);
@@ -946,6 +955,7 @@
           if (u.can_view_reports) perms.push('التقارير الشهرية والسنوية');
           if (u.can_add_manual_case) perms.push('إضافة حالة يدوياً');
           if (u.can_view_dashboard_kpis) perms.push('مؤشرات الداشبورد');
+          if (u.can_edit_amounts) perms.push('تعديل المبالغ');
           if (u.can_print) perms.push('طباعة');
           if (u.can_export) perms.push('تصدير Excel');
         }
@@ -988,7 +998,7 @@
   function syncUserPermsDisabled() {
     const role = $('u-role').value;
     const isCollector = role === 'collector';
-    ['u-can-import', 'u-can-edit', 'u-can-edit-category', 'u-can-manage-categories', 'u-can-view-reports', 'u-can-add-manual-case', 'u-can-view-kpis', 'u-can-print', 'u-can-export'].forEach(id => {
+    ['u-can-import', 'u-can-edit', 'u-can-edit-category', 'u-can-manage-categories', 'u-can-view-reports', 'u-can-add-manual-case', 'u-can-view-kpis', 'u-can-edit-amounts', 'u-can-print', 'u-can-export'].forEach(id => {
       $(id).disabled = !isCollector;
       if (role === 'admin') $(id).checked = true;
       if (role === 'readonly') $(id).checked = false;
@@ -1016,6 +1026,7 @@
     $('u-can-view-reports').checked = u ? u.can_view_reports : false;
     $('u-can-add-manual-case').checked = u ? u.can_add_manual_case : false;
     $('u-can-view-kpis').checked = u ? u.can_view_dashboard_kpis : false;
+    $('u-can-edit-amounts').checked = u ? u.can_edit_amounts : false;
     $('u-can-print').checked = u ? u.can_print : false;
     $('u-can-export').checked = u ? u.can_export : false;
     syncUserPermsDisabled();
@@ -2053,6 +2064,7 @@
         can_view_reports: $('u-can-view-reports').checked,
         can_add_manual_case: $('u-can-add-manual-case').checked,
         can_view_dashboard_kpis: $('u-can-view-kpis').checked,
+        can_edit_amounts: $('u-can-edit-amounts').checked,
         can_print: $('u-can-print').checked,
         can_export: $('u-can-export').checked,
       };
