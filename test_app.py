@@ -737,6 +737,57 @@ def test_reconciliation_preview_and_apply(client):
     assert after_by_mrn["1005"]["remaining_amount"] == 7000  # untouched!
 
 
+def test_new_three_rbac_permissions(client):
+    admin_h, _ = _login(client, "HISHAM", config.DEFAULT_ADMIN_PASSWORD)
+
+    # Create collector with default (all 3 new permissions False)
+    u = client.post(
+        "/api/users",
+        headers=admin_h,
+        json={
+            "username": "col_restricted",
+            "display_name": "محصل مقيد",
+            "password": "Password1",
+            "role": "collector",
+            "can_edit_followup": True,
+        },
+    ).json()["user"]
+    assert u["can_view_reports"] is False
+    assert u["can_add_manual_case"] is False
+    assert u["can_view_dashboard_kpis"] is False
+
+    col_h, _ = _login(client, "col_restricted", "Password1")
+
+    # 1) KPIs hidden (None) in GET /api/cases
+    res_cases = client.get("/api/cases", headers=col_h).json()
+    assert res_cases["kpis"] is None
+
+    # 2) Monthly/yearly reports redacted on summary & 403 on periodic_only=true
+    assert client.get("/api/reports/summary?periodic_only=true", headers=col_h).status_code == 403
+    rs = client.get("/api/reports/summary", headers=col_h).json()
+    assert rs["monthly"] == []
+    assert rs["yearly"] == []
+
+    # 3) Manual case creation blocked (403)
+    assert client.post("/api/cases", headers=col_h, json={"patient_name": "test", "bal_to_be_paid": 100}).status_code == 403
+
+    # Admin enables all 3 permissions -> now all work!
+    upd = client.put(
+        f"/api/users/{u['id']}",
+        headers=admin_h,
+        json={
+            "can_view_reports": True,
+            "can_add_manual_case": True,
+            "can_view_dashboard_kpis": True,
+        },
+    )
+    assert upd.status_code == 200
+    assert client.get("/api/cases", headers=col_h).json()["kpis"] is not None
+    assert client.get("/api/reports/summary?periodic_only=true", headers=col_h).status_code == 200
+    assert client.post("/api/cases", headers=col_h, json={"mrn": "777888", "eps": "1", "patient_name": "مسموح", "bal_to_be_paid": 500}).status_code == 200
+
+
+
 
 
 
