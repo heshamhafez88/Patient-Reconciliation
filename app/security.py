@@ -109,6 +109,7 @@ def effective_permissions(user_row: dict) -> dict:
             "can_view_reports": True,
             "can_add_manual_case": True,
             "can_view_dashboard_kpis": True,
+            "can_edit_amounts": True,
             "can_print": True,
             "can_export": True,
             "can_delete": True,
@@ -124,6 +125,7 @@ def effective_permissions(user_row: dict) -> dict:
             "can_view_reports": False,
             "can_add_manual_case": False,
             "can_view_dashboard_kpis": False,
+            "can_edit_amounts": False,
             "can_print": False,
             "can_export": False,
             "can_delete": False,
@@ -139,6 +141,7 @@ def effective_permissions(user_row: dict) -> dict:
         "can_view_reports": bool(user_row.get("can_view_reports", 0)),
         "can_add_manual_case": bool(user_row.get("can_add_manual_case", 0)),
         "can_view_dashboard_kpis": bool(user_row.get("can_view_dashboard_kpis", 0)),
+        "can_edit_amounts": bool(user_row.get("can_edit_amounts", 0)),
         "can_print": bool(user_row.get("can_print", 0)),
         "can_export": bool(user_row.get("can_export", 0)),
         "can_delete": False,
@@ -159,6 +162,7 @@ def serialize_user(row: sqlite3.Row) -> dict:
     d["can_view_reports"] = bool(d.get("can_view_reports", 0))
     d["can_add_manual_case"] = bool(d.get("can_add_manual_case", 0))
     d["can_view_dashboard_kpis"] = bool(d.get("can_view_dashboard_kpis", 0))
+    d["can_edit_amounts"] = bool(d.get("can_edit_amounts", 0))
     d["can_print"] = bool(d.get("can_print", 0))
     d["can_export"] = bool(d.get("can_export", 0))
     d["permissions"] = effective_permissions(d)
