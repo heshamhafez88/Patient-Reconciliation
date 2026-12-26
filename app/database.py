@@ -44,6 +44,7 @@ def init_db(db_path: Optional[Path] = None) -> None:
                 can_view_reports INTEGER NOT NULL DEFAULT 0,
                 can_add_manual_case INTEGER NOT NULL DEFAULT 0,
                 can_view_dashboard_kpis INTEGER NOT NULL DEFAULT 0,
+                can_edit_amounts INTEGER NOT NULL DEFAULT 0,
                 can_print INTEGER NOT NULL DEFAULT 0,
                 can_export INTEGER NOT NULL DEFAULT 0,
                 last_login TEXT,
@@ -276,7 +277,7 @@ def init_db(db_path: Optional[Path] = None) -> None:
             conn.execute(
                 "UPDATE users SET can_manage_categories = 1 WHERE role = 'admin'"
             )
-        for new_perm_col in ("can_view_reports", "can_add_manual_case", "can_view_dashboard_kpis"):
+        for new_perm_col in ("can_view_reports", "can_add_manual_case", "can_view_dashboard_kpis", "can_edit_amounts"):
             if new_perm_col not in user_cols:
                 conn.execute(
                     f"ALTER TABLE users ADD COLUMN {new_perm_col} INTEGER NOT NULL DEFAULT 0"
@@ -327,10 +328,10 @@ def init_db(db_path: Optional[Path] = None) -> None:
                     username, display_name, password_hash, role,
                     is_active, must_change_password,
                     can_import, can_edit_followup, can_edit_category, can_manage_categories,
-                    can_view_reports, can_add_manual_case, can_view_dashboard_kpis,
+                    can_view_reports, can_add_manual_case, can_view_dashboard_kpis, can_edit_amounts,
                     can_print, can_export,
                     created_at, updated_at
-                ) VALUES (?, ?, ?, 'admin', 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, ?, ?)
+                ) VALUES (?, ?, ?, 'admin', 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, ?, ?)
                 """,
                 (
                     DEFAULT_ADMIN_USERNAME,
