@@ -78,7 +78,7 @@
           المرضى المكررون
           <span id="nav-dup-badge" class="nav-badge hidden">0</span>
         </button>
-        <button class="nav-item" data-view="reports">
+        <button class="nav-item hidden" id="nav-reports" data-view="reports">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 16v-5M12 16V8M17 16v-3"/></svg>
           التقرير الشهري والسنوي
         </button>
@@ -966,6 +966,9 @@
             <label class="check-row"><input type="checkbox" id="u-can-edit" checked /><span>السماح بتعديل المتابعة</span></label>
             <label class="check-row"><input type="checkbox" id="u-can-edit-category" /><span>السماح بتعديل التصنيف</span></label>
             <label class="check-row"><input type="checkbox" id="u-can-manage-categories" /><span>السماح بإضافة وإدارة التصنيفات</span></label>
+            <label class="check-row"><input type="checkbox" id="u-can-view-reports" /><span>عرض وطباعة التقرير الشهري والسنوي</span></label>
+            <label class="check-row"><input type="checkbox" id="u-can-add-manual-case" /><span>إضافة حالة يدوياً</span></label>
+            <label class="check-row"><input type="checkbox" id="u-can-view-kpis" /><span>عرض مربعات مؤشرات الداشبورد (KPIs)</span></label>
             <label class="check-row"><input type="checkbox" id="u-can-print" /><span>السماح بالطباعة</span></label>
             <label class="check-row"><input type="checkbox" id="u-can-export" /><span>السماح بتصدير Excel</span></label>
           </div>
