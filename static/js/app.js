@@ -172,14 +172,22 @@
     $('btn-open-import').classList.toggle('hidden', !p.can_import);
     $('btn-open-reconcile').classList.toggle('hidden', !p.can_import);
     $('btn-open-reset-all').classList.toggle('hidden', u.role !== 'admin');
-    $('btn-open-add-case').classList.toggle('hidden', !p.can_edit_followup);
+    $('btn-open-add-case').classList.toggle('hidden', !p.can_add_manual_case);
     $('btn-open-categories').classList.toggle('hidden', !p.can_manage_categories);
     $('btn-export-excel').classList.toggle('hidden', !p.can_export);
     $('btn-open-print').classList.toggle('hidden', !p.can_print);
     $('btn-print-cat-summary').classList.toggle('hidden', !p.can_print);
-    $('btn-print-yearly-discharge').classList.toggle('hidden', !p.can_print);
+    $('btn-print-yearly-discharge').classList.toggle('hidden', !(p.can_print && p.can_view_reports));
+    $('nav-reports').classList.toggle('hidden', !p.can_view_reports);
+    $('kpi-grid').classList.toggle('hidden', !p.can_view_dashboard_kpis);
     $('btn-open-backup').classList.toggle('hidden', !p.can_backup);
     $('nav-users').classList.toggle('hidden', !p.can_manage_users);
+
+    // Hide monthly/yearly options inside print modal when user lacks can_view_reports
+    document.querySelectorAll('#print-scope option[value="monthly"], #print-scope option[value="yearly_discharge"]').forEach(opt => {
+      opt.hidden = !p.can_view_reports;
+      opt.disabled = !p.can_view_reports;
+    });
     $('admin-deleted-wrap').classList.toggle('hidden', u.role !== 'admin');
 
     $('pwd-reminder-banner').classList.toggle('hidden', !u.must_change_password);
@@ -222,6 +230,9 @@
 
   async function switchView(viewName) {
     if (viewName === 'users' && !state.user?.permissions?.can_manage_users) {
+      viewName = 'dashboard';
+    }
+    if (viewName === 'reports' && !state.user?.permissions?.can_view_reports) {
       viewName = 'dashboard';
     }
     state.activeView = viewName;
@@ -288,7 +299,8 @@
         API.get(`/api/reports/summary${qs}`),
       ]);
       state.cases = casesRes.cases || [];
-      state.kpis = casesRes.kpis || {};
+      state.kpis = casesRes.kpis || null;
+      state.missingDataCount = casesRes.missing_data_count ?? (state.kpis ? state.kpis.missing_data_count : 0);
       state.categoryCounts = casesRes.category_counts || {};
       state.categoriesMeta = casesRes.categories_meta || [];
       state.summary = sumRes || {};
@@ -335,9 +347,16 @@
   }
 
   function renderKPIs() {
-    const k = state.kpis || {};
     const mb = $('missing-count-badge');
-    if (mb) mb.textContent = k.missing_data_count || 0;
+    if (mb) mb.textContent = state.missingDataCount || 0;
+    const grid = $('kpi-grid');
+    if (!state.user?.permissions?.can_view_dashboard_kpis || !state.kpis) {
+      grid.classList.add('hidden');
+      grid.innerHTML = '';
+      return;
+    }
+    grid.classList.remove('hidden');
+    const k = state.kpis;
     const cards = [
       { lbl: 'إجمالي الحالات', val: k.total_cases || 0, cls: '' },
       { lbl: 'المرضى الفريدون', val: k.unique_patients || 0, cls: 'teal' },
@@ -357,10 +376,10 @@
   }
 
   function renderDuplicatesBadge() {
-    const cnt = state.kpis.duplicate_mrns || 0;
+    const cnt = state.kpis ? (state.kpis.duplicate_mrns || 0) : 0;
     const b = $('nav-dup-badge');
     b.textContent = cnt;
-    b.classList.toggle('hidden', cnt === 0);
+    b.classList.toggle('hidden', cnt === 0 || !state.user?.permissions?.can_view_dashboard_kpis);
   }
 
   function renderCategoryLegend() {
@@ -924,6 +943,9 @@
           if (u.can_edit_followup) perms.push('تعديل المتابعة');
           if (u.can_edit_category) perms.push('تعديل التصنيف');
           if (u.can_manage_categories) perms.push('إدارة التصنيفات');
+          if (u.can_view_reports) perms.push('التقارير الشهرية والسنوية');
+          if (u.can_add_manual_case) perms.push('إضافة حالة يدوياً');
+          if (u.can_view_dashboard_kpis) perms.push('مؤشرات الداشبورد');
           if (u.can_print) perms.push('طباعة');
           if (u.can_export) perms.push('تصدير Excel');
         }
@@ -966,7 +988,7 @@
   function syncUserPermsDisabled() {
     const role = $('u-role').value;
     const isCollector = role === 'collector';
-    ['u-can-import', 'u-can-edit', 'u-can-edit-category', 'u-can-manage-categories', 'u-can-print', 'u-can-export'].forEach(id => {
+    ['u-can-import', 'u-can-edit', 'u-can-edit-category', 'u-can-manage-categories', 'u-can-view-reports', 'u-can-add-manual-case', 'u-can-view-kpis', 'u-can-print', 'u-can-export'].forEach(id => {
       $(id).disabled = !isCollector;
       if (role === 'admin') $(id).checked = true;
       if (role === 'readonly') $(id).checked = false;
@@ -991,6 +1013,9 @@
     $('u-can-edit').checked = u ? u.can_edit_followup : true;
     $('u-can-edit-category').checked = u ? u.can_edit_category : false;
     $('u-can-manage-categories').checked = u ? u.can_manage_categories : false;
+    $('u-can-view-reports').checked = u ? u.can_view_reports : false;
+    $('u-can-add-manual-case').checked = u ? u.can_add_manual_case : false;
+    $('u-can-view-kpis').checked = u ? u.can_view_dashboard_kpis : false;
     $('u-can-print').checked = u ? u.can_print : false;
     $('u-can-export').checked = u ? u.can_export : false;
     syncUserPermsDisabled();
@@ -2025,6 +2050,9 @@
         can_edit_followup: $('u-can-edit').checked,
         can_edit_category: $('u-can-edit-category').checked,
         can_manage_categories: $('u-can-manage-categories').checked,
+        can_view_reports: $('u-can-view-reports').checked,
+        can_add_manual_case: $('u-can-add-manual-case').checked,
+        can_view_dashboard_kpis: $('u-can-view-kpis').checked,
         can_print: $('u-can-print').checked,
         can_export: $('u-can-export').checked,
       };
