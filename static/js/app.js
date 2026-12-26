@@ -768,18 +768,19 @@
       const drOpts = allCatOpts.includes(curCat) ? allCatOpts : [curCat, ...allCatOpts];
       drCatSel.innerHTML = drOpts.map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join('');
       drCatSel.value = curCat;
-      $('dr-collected').value = Number(c.collected_amount || 0);
+      $('dr-collected').value = Number(c.collected_amount || 0).toFixed(2);
+      $('dr-system-remaining').value = Number(c.remaining_amount ?? Math.max(0, (c.bal_to_be_paid || 0) - (c.collected_amount || 0))).toFixed(2);
       $('dr-collected').max = Number(c.bal_to_be_paid || 0);
       $('dr-last-contact').value = c.last_contact_date || '';
       $('dr-next-followup').value = c.next_followup_date || '';
       $('dr-assigned').value = c.assigned_to || '';
       $('dr-phone').value = c.phone || '';
       $('dr-notes').value = c.notes || '';
-      updateRemainingPreview();
+      updateRemainingPreview('init');
 
       const canEdit = Boolean(state.user?.permissions?.can_edit_followup) && !c.is_deleted;
       const canEditCat = Boolean(state.user?.permissions?.can_edit_category) && !c.is_deleted;
-      ['dr-mrn', 'dr-eps', 'dr-edit-name', 'dr-adm-input', 'dr-disch-input', 'dr-bal-input', 'dr-status', 'dr-collected', 'dr-btn-full-paid', 'dr-last-contact', 'dr-next-followup', 'dr-assigned', 'dr-phone', 'dr-notes', 'dr-save-btn'].forEach(id => {
+      ['dr-mrn', 'dr-eps', 'dr-edit-name', 'dr-adm-input', 'dr-disch-input', 'dr-bal-input', 'dr-status', 'dr-collected', 'dr-system-remaining', 'dr-btn-full-paid', 'dr-last-contact', 'dr-next-followup', 'dr-assigned', 'dr-phone', 'dr-notes', 'dr-save-btn'].forEach(id => {
         $(id).disabled = !canEdit;
       });
       $('dr-category').disabled = !canEditCat;
@@ -809,15 +810,74 @@
     }
   }
 
-  function updateRemainingPreview() {
+  function round2(n) {
+    return Math.round((Number(n) || 0) * 100) / 100;
+  }
+
+  function updateRemainingPreview(source = 'collected') {
     if (!state.activeCase) return;
     const balInp = $('dr-bal-input');
-    const bal = balInp && balInp.value !== '' ? Number(balInp.value) : Number(state.activeCase.bal_to_be_paid || 0);
-    const col = Number($('dr-collected').value || 0);
-    $('dr-collected').max = bal;
-    const rem = Math.max(0, bal - col);
-    $('dr-rem-preview').textContent = fmt(rem);
-    $('dr-rem-preview').style.color = rem <= 0 ? 'var(--green)' : 'var(--red)';
+    const colInp = $('dr-collected');
+    const sysRemInp = $('dr-system-remaining');
+    const warnEl = $('dr-rem-warning');
+    const previewBox = $('dr-rem-preview-box');
+    const previewVal = $('dr-rem-preview');
+
+    const bal = round2(balInp && balInp.value !== '' ? Number(balInp.value) : Number(state.activeCase.bal_to_be_paid || 0));
+    colInp.max = bal;
+
+    let col = 0;
+    let rem = 0;
+
+    if (source === 'system_remaining') {
+      const rawRem = round2(sysRemInp.value === '' ? 0 : Number(sysRemInp.value));
+      rem = rawRem;
+      col = round2(bal - rem);
+      colInp.value = col.toFixed(2);
+    } else if (source === 'balance') {
+      // Recalculate collected & remaining from system remaining if set, else from collected
+      if (sysRemInp.value !== '') {
+        rem = round2(Number(sysRemInp.value));
+        col = round2(bal - rem);
+        colInp.value = col.toFixed(2);
+      } else {
+        col = round2(Number(colInp.value || 0));
+        rem = round2(bal - col);
+        sysRemInp.value = rem.toFixed(2);
+      }
+    } else if (source === 'init') {
+      col = round2(Number(colInp.value || 0));
+      rem = round2(bal - col);
+      sysRemInp.value = rem.toFixed(2);
+    } else {
+      // source === 'collected'
+      col = round2(colInp.value === '' ? 0 : Number(colInp.value));
+      rem = round2(bal - col);
+      sysRemInp.value = rem.toFixed(2);
+    }
+
+    const isNegativeCollected = col < 0 || rem > bal;
+    if (warnEl) {
+      warnEl.classList.toggle('hidden', !isNegativeCollected);
+    }
+
+    if (Math.abs(rem) < 0.005) {
+      previewVal.textContent = '0.00 (مسدد بالكامل)';
+      previewVal.style.color = '#15803d';
+      if (previewBox) {
+        previewBox.style.background = '#dcfce7';
+        previewBox.style.borderColor = '#86efac';
+        previewBox.style.color = '#166534';
+      }
+    } else {
+      previewVal.textContent = fmt(rem);
+      previewVal.style.color = isNegativeCollected ? '#b91c1c' : 'var(--red)';
+      if (previewBox) {
+        previewBox.style.background = isNegativeCollected ? '#fef2f2' : '#f0f9ff';
+        previewBox.style.borderColor = isNegativeCollected ? '#fca5a5' : '#bae6fd';
+        previewBox.style.color = isNegativeCollected ? '#991b1b' : 'var(--primary)';
+      }
+    }
   }
 
   // ─── Audit Logs ──────────────────────────────────────
@@ -1637,14 +1697,16 @@
     $('dr-close').addEventListener('click', closeAllOverlays);
     $('dr-close-2').addEventListener('click', closeAllOverlays);
     $('backdrop').addEventListener('click', closeAllOverlays);
-    $('dr-collected').addEventListener('input', updateRemainingPreview);
-    $('dr-bal-input').addEventListener('input', updateRemainingPreview);
+    $('dr-collected').addEventListener('input', () => updateRemainingPreview('collected'));
+    $('dr-system-remaining').addEventListener('input', () => updateRemainingPreview('system_remaining'));
+    $('dr-bal-input').addEventListener('input', () => updateRemainingPreview('balance'));
     $('dr-btn-full-paid').addEventListener('click', () => {
       if (!state.activeCase) return;
-      const curBal = $('dr-bal-input').value !== '' ? Number($('dr-bal-input').value) : Number(state.activeCase.bal_to_be_paid || 0);
-      $('dr-collected').value = curBal;
+      const curBal = round2($('dr-bal-input').value !== '' ? Number($('dr-bal-input').value) : Number(state.activeCase.bal_to_be_paid || 0));
+      $('dr-system-remaining').value = '0.00';
+      $('dr-collected').value = curBal.toFixed(2);
       $('dr-status').value = 'تم السداد بالكامل';
-      updateRemainingPreview();
+      updateRemainingPreview('system_remaining');
     });
     $('dr-form').addEventListener('submit', async (e) => {
       e.preventDefault();
