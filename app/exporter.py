@@ -41,6 +41,8 @@ def build_cases_excel(cases: List[dict], title: str = "تقرير متابعة �
     thin = Side(border_style="thin", color="CBD5E1")
     border = Border(left=thin, right=thin, top=thin, bottom=thin)
 
+    has_discounts = any(float(c.get("discount") or 0) > 0.005 for c in cases)
+
     headers = [
         "م",
         "MRN",
@@ -53,6 +55,10 @@ def build_cases_excel(cases: List[dict], title: str = "تقرير متابعة �
         "التصنيف",
         "المبلغ المستحق",
         "المبلغ المحصّل",
+    ]
+    if has_discounts:
+        headers.append("الخصم")
+    headers.extend([
         "المبلغ المتبقي",
         "حالة المتابعة",
         "تكرار MRN",
@@ -61,7 +67,7 @@ def build_cases_excel(cases: List[dict], title: str = "تقرير متابعة �
         "الموظف المسؤول",
         "الملاحظات",
         "رقم الجوال",
-    ]
+    ])
 
     last_col = get_column_letter(len(headers))
     ws.merge_cells(f"A1:{last_col}1")
@@ -87,15 +93,19 @@ def build_cases_excel(cases: List[dict], title: str = "تقرير متابعة �
 
     total_bal = 0.0
     total_col = 0.0
+    total_disc = 0.0
     total_rem = 0.0
+    col_shift = 1 if has_discounts else 0
 
     for i, c in enumerate(cases, start=1):
         row_idx = i + 3
         bal = float(c.get("bal_to_be_paid") or 0)
         col = float(c.get("collected_amount") or 0)
+        disc = float(c.get("discount") or 0)
         rem = float(c.get("remaining_amount") or 0)
         total_bal += bal
         total_col += col
+        total_disc += disc
         total_rem += rem
         dup_cnt = int(c.get("mrn_count") or 1)
         dup_label = f"مكرر ({dup_cnt})" if dup_cnt > 1 else "فريد"
@@ -114,6 +124,10 @@ def build_cases_excel(cases: List[dict], title: str = "تقرير متابعة �
             cat_val,
             bal,
             col,
+        ]
+        if has_discounts:
+            values.append(disc)
+        values.extend([
             rem,
             c.get("followup_status", ""),
             dup_label,
@@ -122,21 +136,24 @@ def build_cases_excel(cases: List[dict], title: str = "تقرير متابعة �
             c.get("assigned_to", ""),
             c.get("notes", ""),
             c.get("phone", ""),
-        ]
+        ])
+        num_cols = (10, 11, 12, 13) if has_discounts else (10, 11, 12)
+        notes_col = 18 + col_shift
+        dup_col = 14 + col_shift
         for col_idx, val in enumerate(values, start=1):
             cell = ws.cell(row=row_idx, column=col_idx, value=val)
             cell.font = Font(name="Tahoma", size=9.5, color="0F172A")
             cell.border = border
             cell.alignment = Alignment(
-                horizontal="right" if col_idx in (4, 18) else "center",
+                horizontal="right" if col_idx in (4, notes_col) else "center",
                 vertical="center",
-                wrap_text=(col_idx == 18),
+                wrap_text=(col_idx == notes_col),
             )
             if row_fill is not None:
                 cell.fill = row_fill
-            if col_idx in (10, 11, 12):
+            if col_idx in num_cols:
                 cell.number_format = "#,##0.00"
-            if dup_cnt > 1 and col_idx == 14 and row_fill is None:
+            if dup_cnt > 1 and col_idx == dup_col and row_fill is None:
                 cell.fill = dup_fill
                 cell.font = Font(name="Tahoma", size=9.5, bold=True, color="9A3412")
 
@@ -145,7 +162,12 @@ def build_cases_excel(cases: List[dict], title: str = "تقرير متابعة �
     ws.cell(row=t_row, column=1, value="الإجمالي").font = Font(name="Tahoma", size=10, bold=True)
     ws.merge_cells(start_row=t_row, start_column=1, end_row=t_row, end_column=9)
     ws.cell(row=t_row, column=1).alignment = Alignment(horizontal="center", vertical="center")
-    for idx, val in ((10, round(total_bal, 2)), (11, round(total_col, 2)), (12, round(total_rem, 2))):
+    total_pairs = (
+        ((10, round(total_bal, 2)), (11, round(total_col, 2)), (12, round(total_disc, 2)), (13, round(total_rem, 2)))
+        if has_discounts
+        else ((10, round(total_bal, 2)), (11, round(total_col, 2)), (12, round(total_rem, 2)))
+    )
+    for idx, val in total_pairs:
         cell = ws.cell(row=t_row, column=idx, value=val)
         cell.number_format = "#,##0.00"
         cell.font = Font(name="Tahoma", size=10, bold=True, color="0F4C81")
@@ -155,7 +177,10 @@ def build_cases_excel(cases: List[dict], title: str = "تقرير متابعة �
         c.fill = total_fill
         c.border = border
 
-    widths = [6, 12, 7, 30, 13, 13, 10, 10, 15, 15, 15, 15, 20, 12, 13, 13, 16, 32, 16]
+    widths = [6, 12, 7, 30, 13, 13, 10, 10, 15, 15, 15]
+    if has_discounts:
+        widths.append(14)
+    widths.extend([15, 20, 12, 13, 13, 16, 32, 16])
     for col_idx, w in enumerate(widths, start=1):
         ws.column_dimensions[get_column_letter(col_idx)].width = w
 
