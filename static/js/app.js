@@ -788,9 +788,21 @@
       const drOpts = allCatOpts.includes(curCat) ? allCatOpts : [curCat, ...allCatOpts];
       drCatSel.innerHTML = drOpts.map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join('');
       drCatSel.value = curCat;
-      $('dr-collected').value = Number(c.collected_amount || 0).toFixed(2);
-      $('dr-system-remaining').value = Number(c.remaining_amount ?? Math.max(0, (c.bal_to_be_paid || 0) - (c.collected_amount || 0))).toFixed(2);
-      $('dr-collected').max = Number(c.bal_to_be_paid || 0);
+      const prevRem = round2(c.remaining_amount ?? Math.max(0, (c.bal_to_be_paid || 0) - (c.collected_amount || 0)));
+      const prevDisc = round2(c.discount || 0);
+      state.activeCase.prev_remaining = prevRem;
+      state.activeCase.prev_discount = prevDisc;
+
+      $('dr-collected').value = '0.00';
+      $('dr-system-remaining').value = prevRem.toFixed(2);
+      $('dr-collected').max = prevRem;
+      $('dr-system-remaining').max = prevRem;
+      const prevDiscNote = $('dr-prev-discount-note');
+      const prevDiscVal = $('dr-prev-discount-val');
+      if (prevDiscNote && prevDiscVal) {
+        prevDiscVal.textContent = prevDisc.toFixed(2);
+        prevDiscNote.classList.toggle('hidden', prevDisc <= 0.005);
+      }
       $('dr-last-contact').value = c.last_contact_date || '';
       $('dr-next-followup').value = c.next_followup_date || '';
       $('dr-assigned').value = c.assigned_to || '';
@@ -843,9 +855,8 @@
     return Math.round((Number(n) || 0) * 100) / 100;
   }
 
-  function updateRemainingPreview(source = 'collected') {
+  function updateRemainingPreview() {
     if (!state.activeCase) return;
-    const balInp = $('dr-bal-input');
     const colInp = $('dr-collected');
     const sysRemInp = $('dr-system-remaining');
     const warnEl = $('dr-rem-warning');
@@ -855,31 +866,31 @@
     const previewBox = $('dr-rem-preview-box');
     const previewVal = $('dr-rem-preview');
 
-    const bal = round2(balInp && balInp.value !== '' ? Number(balInp.value) : Number(state.activeCase.bal_to_be_paid || 0));
-    colInp.max = bal;
-    sysRemInp.max = bal;
+    const prevRem = round2(state.activeCase.prev_remaining ?? Number(state.activeCase.remaining_amount || 0));
+    colInp.max = prevRem;
+    sysRemInp.max = prevRem;
 
-    // Independent free entry: NEVER overwrite collected when editing remaining,
-    // and NEVER overwrite remaining when editing collected.
-    const col = round2(colInp.value === '' ? 0 : Number(colInp.value));
-    const rem = round2(sysRemInp.value === '' ? 0 : Number(sysRemInp.value));
-    let discount = round2(bal - col - rem);
-    if (Math.abs(discount) < 0.005) discount = 0;
+    // Incremental calculation strictly against prev_remaining:
+    // new_discount = prev_remaining - new_paid - new_remaining
+    const newPaid = round2(colInp.value === '' ? 0 : Number(colInp.value));
+    const newRem = round2(sysRemInp.value === '' ? 0 : Number(sysRemInp.value));
+    let newDiscount = round2(prevRem - newPaid - newRem);
+    if (Math.abs(newDiscount) < 0.005) newDiscount = 0;
 
-    const isNegativeDiscount = discount < -0.005;
+    const isNegativeDiscount = newDiscount < -0.005;
     if (warnEl) {
       warnEl.classList.toggle('hidden', !isNegativeDiscount);
     }
 
     if (discVal) {
-      discVal.textContent = discount.toFixed(2);
+      discVal.textContent = newDiscount.toFixed(2);
     }
     if (discBox) {
       if (isNegativeDiscount) {
         discBox.style.background = '#fee2e2';
         discBox.style.borderColor = '#fca5a5';
         discBox.style.color = '#b91c1c';
-      } else if (discount > 0.005) {
+      } else if (newDiscount > 0.005) {
         discBox.style.background = '#fff7ed';
         discBox.style.borderColor = '#fb923c';
         discBox.style.color = '#9a3412';
@@ -890,8 +901,8 @@
       }
     }
     if (discPct) {
-      if (discount > 0.005 && bal > 0) {
-        discPct.textContent = `${((discount / bal) * 100).toFixed(1)}%`;
+      if (newDiscount > 0.005 && prevRem > 0) {
+        discPct.textContent = `${((newDiscount / prevRem) * 100).toFixed(1)}%`;
         discPct.classList.remove('hidden');
       } else {
         discPct.textContent = '';
@@ -899,7 +910,7 @@
       }
     }
 
-    if (Math.abs(rem) < 0.005) {
+    if (Math.abs(newRem) < 0.005) {
       previewVal.textContent = '0.00 (مسدد بالكامل)';
       previewVal.style.color = '#15803d';
       if (previewBox) {
@@ -908,7 +919,7 @@
         previewBox.style.color = '#166534';
       }
     } else {
-      previewVal.textContent = fmt(rem);
+      previewVal.textContent = fmt(newRem);
       previewVal.style.color = isNegativeDiscount ? '#b91c1c' : 'var(--red)';
       if (previewBox) {
         previewBox.style.background = isNegativeDiscount ? '#fef2f2' : '#f0f9ff';
@@ -1896,11 +1907,11 @@
     $('dr-bal-input').addEventListener('input', () => updateRemainingPreview('balance'));
     $('dr-btn-full-paid').addEventListener('click', () => {
       if (!state.activeCase) return;
-      const curBal = round2($('dr-bal-input').value !== '' ? Number($('dr-bal-input').value) : Number(state.activeCase.bal_to_be_paid || 0));
+      const prevRem = round2(state.activeCase.prev_remaining ?? Number(state.activeCase.remaining_amount || 0));
       $('dr-system-remaining').value = '0.00';
-      $('dr-collected').value = curBal.toFixed(2);
+      $('dr-collected').value = prevRem.toFixed(2);
       $('dr-status').value = 'تم السداد بالكامل';
-      updateRemainingPreview('system_remaining');
+      updateRemainingPreview();
     });
     $('dr-form').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -1915,8 +1926,8 @@
           bal_to_be_paid: Number($('dr-bal-input').value || 0),
           followup_status: $('dr-status').value,
           category: state.user?.permissions?.can_edit_category ? $('dr-category').value : undefined,
-          collected_amount: Number($('dr-collected').value || 0),
-          remaining_amount: Number($('dr-system-remaining').value || 0),
+          new_paid: Number($('dr-collected').value || 0),
+          new_remaining: Number($('dr-system-remaining').value || 0),
           last_contact_date: $('dr-last-contact').value,
           next_followup_date: $('dr-next-followup').value,
           assigned_to: $('dr-assigned').value.trim(),
