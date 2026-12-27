@@ -88,6 +88,10 @@ def init_db(db_path: Optional[Path] = None) -> None:
                 collected_amount REAL NOT NULL DEFAULT 0,
                 remaining_amount REAL NOT NULL DEFAULT 0,
                 discount REAL NOT NULL DEFAULT 0.0,
+                discount_attachment_path TEXT,
+                discount_attachment_name TEXT,
+                discount_attachment_uploaded_at TEXT,
+                discount_attachment_uploaded_by TEXT,
                 last_contact_date TEXT DEFAULT '',
                 next_followup_date TEXT DEFAULT '',
                 assigned_to TEXT DEFAULT '',
@@ -199,6 +203,14 @@ def init_db(db_path: Optional[Path] = None) -> None:
             conn.execute(
                 "ALTER TABLE cases ADD COLUMN discount REAL NOT NULL DEFAULT 0.0"
             )
+        for att_col in (
+            "discount_attachment_path",
+            "discount_attachment_name",
+            "discount_attachment_uploaded_at",
+            "discount_attachment_uploaded_by",
+        ):
+            if att_col not in existing_cols:
+                conn.execute(f"ALTER TABLE cases ADD COLUMN {att_col} TEXT")
 
         # If legacy table still has NOT NULL on mrn/eps or strict UNIQUE(mrn, eps), rebuild safely
         tbl_sql_row = conn.execute(
