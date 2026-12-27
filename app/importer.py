@@ -500,6 +500,15 @@ def import_file_to_db(
     unparsed_dates = []
     now_ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
+    # Snapshot MRNs already present in the system BEFORE this import.
+    # Normal Excel import ignores any MRN already in the system and inserts only new ones.
+    pre_existing_mrns = {
+        r[0]
+        for r in conn.execute(
+            "SELECT DISTINCT mrn FROM cases WHERE mrn IS NOT NULL AND mrn != '' AND is_deleted = 0 AND COALESCE(is_total_row, 0) = 0"
+        ).fetchall()
+    }
+
     # Take an automatic safety backup before modifying DB with a new import
     pre_backup = create_backup(prefix="pre_import")
     batch_cur = conn.execute(
@@ -527,10 +536,6 @@ def import_file_to_db(
         phone_from_file = _norm_phone(get_col(row, "phone"))
         raw_notes_val = get_col(row, "notes")
         notes_from_file = "" if raw_notes_val is None else str(raw_notes_val).strip()
-        if phone_from_file:
-            phone_imported_count += 1
-        if notes_from_file:
-            notes_imported_count += 1
 
         # Preserve any extra columns from Excel in raw_data JSON
         raw_extra = {}
@@ -540,6 +545,17 @@ def import_file_to_db(
         raw_data_json = json.dumps(raw_extra, ensure_ascii=False)
 
         is_total_row = _is_total_summary_row(mrn, eps, patient_name, has_amount=(not amount_missing or bal != 0))
+
+        # Normal Excel Import rule: completely ignore any MRN already existing in the system
+        # (no insert, no update, no prompt). Only new MRNs (and rows without MRN) are inserted.
+        if mrn and not is_total_row and mrn in pre_existing_mrns:
+            skipped += 1
+            continue
+
+        if phone_from_file:
+            phone_imported_count += 1
+        if notes_from_file:
+            notes_imported_count += 1
         d_info = resolve_date_pair(get_col(row, "adm_date"), get_col(row, "disch_date"))
 
         if d_info["hijri_count"]:
@@ -604,162 +620,53 @@ def import_file_to_db(
             missing_fields_str = ",".join(missing_list)
             followup_status = "تحتاج مراجعة تاريخ" if d_info["parse_failed"] else "قيد المتابعة"
 
-        # Merge ONLY when BOTH MRN & EPS are present and row is NOT a total row.
-        # Incomplete rows (missing MRN or EPS) are ALWAYS inserted independently with NULL & unique id.
-        existing = None
-        if mrn and eps and not is_total_row:
-            existing = conn.execute(
-                "SELECT * FROM cases WHERE mrn = ? AND eps = ? AND is_total_row = 0",
-                (mrn, eps),
-            ).fetchone()
-
-        if not existing:
-            conn.execute(
-                """
-                INSERT INTO cases (
-                    mrn, eps, patient_name,
-                    adm_date, disch_date, raw_adm_date, raw_disch_date,
-                    date_fixed, date_fix_note, los_days,
-                    disch_year, disch_month,
-                    bal_to_be_paid, raw_amount, category, raw_data,
-                    missing_fields, has_missing_data, is_total_row,
-                    followup_status, collected_amount, remaining_amount,
-                    notes, phone, is_deleted, source_file, import_batch_id, created_at, updated_at, updated_by
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 0, ?, ?, ?, ?, ?)
-                """,
-                (
-                    mrn,
-                    eps,
-                    patient_name,
-                    d_info["adm_date"],
-                    d_info["disch_date"],
-                    d_info["raw_adm_date"],
-                    d_info["raw_disch_date"],
-                    d_info["date_fixed"],
-                    d_info["date_fix_note"],
-                    d_info["los_days"],
-                    d_info["disch_year"],
-                    d_info["disch_month"],
-                    bal,
-                    raw_amount,
-                    category,
-                    raw_data_json,
-                    missing_fields_str,
-                    has_missing_data,
-                    1 if is_total_row else 0,
-                    followup_status,
-                    bal,
-                    notes_from_file,
-                    phone_from_file,
-                    filename,
-                    import_batch_id,
-                    now_ts,
-                    now_ts,
-                    username,
-                ),
-            )
-            added += 1
-        else:
-            existing_phone = (existing["phone"] or "").strip()
-            existing_notes = (existing["notes"] or "").strip()
-            final_phone = phone_from_file if phone_from_file else existing_phone
-            final_notes = notes_from_file if notes_from_file else existing_notes
-            phone_changed = bool(phone_from_file) and (phone_from_file != existing_phone)
-            notes_changed = bool(notes_from_file) and (notes_from_file != existing_notes)
-
-            changed = (
-                existing["patient_name"] != patient_name
-                or existing["adm_date"] != d_info["adm_date"]
-                or existing["disch_date"] != d_info["disch_date"]
-                or round(float(existing["bal_to_be_paid"]), 2) != bal
-                or existing["category"] != category
-                or (existing["raw_data"] or "{}") != raw_data_json
-                or existing["is_deleted"] == 1
-                or phone_changed
-                or notes_changed
-            )
-            if not changed:
-                skipped += 1
-                continue
-
-            collected = float(existing["collected_amount"] or 0.0)
-            remaining = round(bal - collected, 2)
-            conn.execute(
-                """
-                UPDATE cases
-                SET patient_name = ?,
-                    adm_date = ?,
-                    disch_date = ?,
-                    raw_adm_date = ?,
-                    raw_disch_date = ?,
-                    date_fixed = ?,
-                    date_fix_note = ?,
-                    los_days = ?,
-                    disch_year = ?,
-                    disch_month = ?,
-                    bal_to_be_paid = ?,
-                    raw_amount = ?,
-                    remaining_amount = ?,
-                    category = ?,
-                    raw_data = ?,
-                    missing_fields = ?,
-                    has_missing_data = ?,
-                    phone = ?,
-                    notes = ?,
-                    is_deleted = 0,
-                    deleted_at = NULL,
-                    deleted_by = NULL,
-                    source_file = ?,
-                    updated_at = ?,
-                    updated_by = ?
-                WHERE id = ?
-                """,
-                (
-                    patient_name,
-                    d_info["adm_date"],
-                    d_info["disch_date"],
-                    d_info["raw_adm_date"],
-                    d_info["raw_disch_date"],
-                    d_info["date_fixed"],
-                    d_info["date_fix_note"],
-                    d_info["los_days"],
-                    d_info["disch_year"],
-                    d_info["disch_month"],
-                    bal,
-                    raw_amount,
-                    remaining,
-                    category,
-                    raw_data_json,
-                    missing_fields_str,
-                    has_missing_data,
-                    final_phone,
-                    final_notes,
-                    filename,
-                    now_ts,
-                    username,
-                    existing["id"],
-                ),
-            )
-            if phone_changed or notes_changed:
-                change_parts = []
-                if phone_changed:
-                    phone_updated_count += 1
-                    change_parts.append(f"الجوال: ({existing_phone or 'فارغ'}) ← ({final_phone})")
-                if notes_changed:
-                    notes_updated_count += 1
-                    change_parts.append(f"الملاحظات: ({existing_notes or 'فارغ'}) ← ({final_notes})")
-                log_audit(
-                    conn,
-                    action="ربط/تحديث جوال وملاحظات من Excel",
-                    category="import",
-                    username=username,
-                    display_name=display_name,
-                    case_id=existing["id"],
-                    mrn=mrn or "",
-                    eps=eps or "",
-                    details=f"الملف: {filename} | " + " | ".join(change_parts),
-                )
-            updated += 1
+        # Insert every accepted row as a new record linked to import_batch_id.
+        # (Any MRN already present in the system was skipped above without updating.)
+        conn.execute(
+            """
+            INSERT INTO cases (
+                mrn, eps, patient_name,
+                adm_date, disch_date, raw_adm_date, raw_disch_date,
+                date_fixed, date_fix_note, los_days,
+                disch_year, disch_month,
+                bal_to_be_paid, raw_amount, category, raw_data,
+                missing_fields, has_missing_data, is_total_row,
+                followup_status, collected_amount, remaining_amount,
+                notes, phone, is_deleted, source_file, import_batch_id, created_at, updated_at, updated_by
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 0, ?, ?, ?, ?, ?)
+            """,
+            (
+                mrn,
+                eps,
+                patient_name,
+                d_info["adm_date"],
+                d_info["disch_date"],
+                d_info["raw_adm_date"],
+                d_info["raw_disch_date"],
+                d_info["date_fixed"],
+                d_info["date_fix_note"],
+                d_info["los_days"],
+                d_info["disch_year"],
+                d_info["disch_month"],
+                bal,
+                raw_amount,
+                category,
+                raw_data_json,
+                missing_fields_str,
+                has_missing_data,
+                1 if is_total_row else 0,
+                followup_status,
+                bal,
+                notes_from_file,
+                phone_from_file,
+                filename,
+                import_batch_id,
+                now_ts,
+                now_ts,
+                username,
+            ),
+        )
+        added += 1
 
     saved_rows = added + updated + skipped
 
