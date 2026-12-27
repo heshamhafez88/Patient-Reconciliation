@@ -99,6 +99,7 @@ def init_db(db_path: Optional[Path] = None) -> None:
                 deleted_at TEXT,
                 deleted_by TEXT,
                 source_file TEXT DEFAULT '',
+                import_batch_id INTEGER,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
                 updated_by TEXT DEFAULT ''
@@ -142,6 +143,16 @@ def init_db(db_path: Optional[Path] = None) -> None:
                 created_at TEXT NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS import_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                filename TEXT NOT NULL,
+                uploaded_by TEXT NOT NULL,
+                uploaded_at TEXT NOT NULL,
+                added_count INTEGER NOT NULL DEFAULT 0,
+                updated_count INTEGER NOT NULL DEFAULT 0,
+                backup_path TEXT DEFAULT ''
+            );
+
             CREATE TABLE IF NOT EXISTS categories (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL UNIQUE,
@@ -178,6 +189,10 @@ def init_db(db_path: Optional[Path] = None) -> None:
         if "is_total_row" not in existing_cols:
             conn.execute(
                 "ALTER TABLE cases ADD COLUMN is_total_row INTEGER NOT NULL DEFAULT 0"
+            )
+        if "import_batch_id" not in existing_cols:
+            conn.execute(
+                "ALTER TABLE cases ADD COLUMN import_batch_id INTEGER"
             )
 
         # If legacy table still has NOT NULL on mrn/eps or strict UNIQUE(mrn, eps), rebuild safely
@@ -250,6 +265,9 @@ def init_db(db_path: Optional[Path] = None) -> None:
         )
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_cases_missing_data ON cases(has_missing_data)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_cases_import_batch ON cases(import_batch_id)"
         )
         conn.execute(
             """
