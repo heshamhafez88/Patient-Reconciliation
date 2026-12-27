@@ -484,7 +484,7 @@
           </td>
           <td class="num" style="font-weight:700;">${fmt(c.bal_to_be_paid)}</td>
           <td class="num amount-col">${fmt(c.collected_amount)}</td>
-          <td class="num ${remCls}">${fmt(c.remaining_amount)}</td>
+          <td class="num ${remCls}">${fmt(c.remaining_amount)}${c.discount_attachment_name ? ` <span title="مرفق ورقة خصم: ${esc(c.discount_attachment_name)}" style="font-size:12px;">📎</span>` : ''}${Number(c.discount || 0) > 0.005 ? `<div style="font-size:10px;color:#9a3412;">خصم: ${fmt(c.discount)}</div>` : ''}</td>
           <td><span class="status-pill ${stCls}">${esc(c.followup_status)}</span></td>
           <td class="no-row-open">${catCellHtml}</td>
           <td class="notes-cell ${canEdit && !c.is_deleted ? 'editable' : ''}" data-note-case-id="${c.id}" data-note-val="${esc(noteText)}">${notesHtml}</td>
@@ -825,6 +825,12 @@
         if ($(id)) $(id).classList.toggle('hidden', canEditAmounts);
       });
       $('dr-category').disabled = !canEditCat;
+      const canManageDiscountAtt = Boolean(state.user?.role === 'admin' || state.user?.permissions?.can_edit_amounts) && !c.is_deleted;
+      const attActions = $('dr-discount-att-actions');
+      if (attActions) attActions.classList.toggle('hidden', !canManageDiscountAtt);
+      const scanProg = $('dr-scan-progress');
+      if (scanProg) scanProg.classList.add('hidden');
+      renderDiscountAttachment(c, canManageDiscountAtt);
       $('dr-save-btn').classList.toggle('hidden', !canEdit);
 
       const isAdmin = state.user?.role === 'admin';
@@ -848,6 +854,25 @@
       $('case-drawer').classList.remove('hidden');
     } catch (err) {
       toast(err.message, 'error');
+    }
+  }
+
+  function renderDiscountAttachment(c, canManage) {
+    const infoBox = $('dr-discount-att-info');
+    const nameEl = $('dr-discount-att-name');
+    const dlBtn = $('btn-download-discount-att');
+    const delBtn = $('btn-delete-discount-att');
+    if (!infoBox || !nameEl) return;
+
+    if (c && c.discount_attachment_name) {
+      const attUrl = `/api/cases/${c.id}/discount-attachment`;
+      nameEl.textContent = `📎 ${c.discount_attachment_name}`;
+      nameEl.title = `${c.discount_attachment_name}${c.discount_attachment_uploaded_at ? ` — ${c.discount_attachment_uploaded_at}` : ''}`;
+      if (dlBtn) dlBtn.href = `${attUrl}?download=1`;
+      if (delBtn) delBtn.classList.toggle('hidden', !canManage);
+      infoBox.classList.remove('hidden');
+    } else {
+      infoBox.classList.add('hidden');
     }
   }
 
@@ -1942,7 +1967,96 @@
       }
     });
 
-    // Add manual case
+    // Discount attachment: Scan from WIA fi-7160, Upload, Preview, Delete
+    if ($('btn-upload-discount')) {
+      $('btn-upload-discount').addEventListener('click', () => {
+        if (!state.activeCase) return;
+        $('dr-discount-file-input').click();
+      });
+    }
+    if ($('dr-discount-file-input')) {
+      $('dr-discount-file-input').addEventListener('change', async (e) => {
+        const file = e.target.files[0];
+        if (!file || !state.activeCase) return;
+        const fd = new FormData();
+        fd.append('file', file);
+        try {
+          const res = await API.upload(`/api/cases/${state.activeCase.id}/discount-attachment`, fd);
+          state.activeCase = { ...state.activeCase, ...res.case };
+          const canManage = Boolean(state.user?.role === 'admin' || state.user?.permissions?.can_edit_amounts) && !state.activeCase.is_deleted;
+          renderDiscountAttachment(state.activeCase, canManage);
+          toast('تم رفع ورقة الخصم بنجاح', 'success');
+          await loadDashboard();
+        } catch (err) {
+          toast(err.message, 'error');
+        } finally {
+          e.target.value = '';
+        }
+      });
+    }
+    if ($('btn-scan-discount')) {
+      $('btn-scan-discount').addEventListener('click', async () => {
+        if (!state.activeCase) return;
+        const btn = $('btn-scan-discount');
+        const prog = $('dr-scan-progress');
+        btn.disabled = true;
+        if (prog) prog.classList.remove('hidden');
+        try {
+          const res = await fetch(`/api/cases/${state.activeCase.id}/scan-discount`, {
+            method: 'POST',
+            headers: { 'Authorization': `Bearer ${API.getToken()}` },
+            credentials: 'same-origin',
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.detail || 'تعذر المسح الضوئي من السكانر');
+          state.activeCase = { ...state.activeCase, ...data.case };
+          const canManage = Boolean(state.user?.role === 'admin' || state.user?.permissions?.can_edit_amounts) && !state.activeCase.is_deleted;
+          renderDiscountAttachment(state.activeCase, canManage);
+          toast(`تم سحب ورقة الخصم بنجاح من ${data.device || 'fi-7160'}`, 'success');
+          await loadDashboard();
+        } catch (err) {
+          toast(err.message, 'error');
+        } finally {
+          btn.disabled = false;
+          if (prog) prog.classList.add('hidden');
+        }
+      });
+    }
+    if ($('btn-preview-discount-att')) {
+      $('btn-preview-discount-att').addEventListener('click', () => {
+        if (!state.activeCase || !state.activeCase.discount_attachment_name) return;
+        const url = `/api/cases/${state.activeCase.id}/discount-attachment`;
+        const name = state.activeCase.discount_attachment_name;
+        const isPdf = name.toLowerCase().endsWith('.pdf') || (state.activeCase.discount_attachment_path || '').toLowerCase().endsWith('.pdf');
+        $('dp-modal-title').textContent = `معاينة ورقة الخصم: ${name}`;
+        $('dp-download-link').href = `${url}?download=1`;
+        $('dp-modal-body').innerHTML = isPdf
+          ? `<iframe src="${url}" style="width:100%;height:68vh;border:0;border-radius:6px;background:#fff;"></iframe>`
+          : `<img src="${url}?t=${Date.now()}" alt="${esc(name)}" style="max-width:100%;max-height:68vh;border-radius:6px;box-shadow:0 2px 10px rgba(0,0,0,0.12);" />`;
+        openModal('discount-preview-modal');
+      });
+    }
+    if ($('btn-delete-discount-att')) {
+      $('btn-delete-discount-att').addEventListener('click', async () => {
+        if (!state.activeCase || !state.activeCase.discount_attachment_name) return;
+        if (!confirm(`هل تريد حذف مرفق ورقة الخصم (${state.activeCase.discount_attachment_name})؟`)) return;
+        try {
+          const res = await fetch(`/api/cases/${state.activeCase.id}/discount-attachment`, {
+            method: 'DELETE',
+            headers: { 'Authorization': `Bearer ${API.getToken()}` },
+            credentials: 'same-origin',
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.detail || 'تعذر حذف المرفق');
+          state.activeCase = { ...state.activeCase, ...data.case };
+          renderDiscountAttachment(state.activeCase, true);
+          toast('تم حذف مرفق ورقة الخصم', 'success');
+          await loadDashboard();
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      });
+    }
     $('btn-open-add-case').addEventListener('click', () => {
       $('ac-mrn').value = '';
       $('ac-eps').value = '';
