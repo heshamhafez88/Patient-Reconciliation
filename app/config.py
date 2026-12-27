@@ -9,11 +9,14 @@ else:
 
 DATA_DIR = BASE_DIR / "data"
 BACKUPS_DIR = DATA_DIR / "backups"
+UPLOADS_DIR = BASE_DIR / "uploads"
+DISCOUNT_SCANS_DIR = UPLOADS_DIR / "discount_scans"
 STATIC_DIR = BASE_DIR / "static"
 DB_PATH = DATA_DIR / "patients.db"
 
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 BACKUPS_DIR.mkdir(parents=True, exist_ok=True)
+DISCOUNT_SCANS_DIR.mkdir(parents=True, exist_ok=True)
 
 APP_NAME = "نظام متابعة مرضى التعهدات"
 SERVER_PORT = 8050
