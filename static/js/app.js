@@ -1448,12 +1448,74 @@
     });
 
     // ─── Undo Last Import Modal (Admin Only) ────────────────
+    async function loadLegacyGroupsUI() {
+      const sec = $('ui-legacy-section');
+      const listEl = $('ui-legacy-list');
+      const prevEl = $('ui-legacy-preview');
+      prevEl.classList.add('hidden');
+      try {
+        const res = await API.get('/api/imports/legacy-groups');
+        const groups = res.groups || [];
+        if (!groups.length) {
+          sec.classList.add('hidden');
+          return;
+        }
+        sec.classList.remove('hidden');
+        listEl.innerHTML = groups.map(g => `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px;border:1px solid var(--border);border-radius:7px;background:#f8fafc;font-size:11.5px;flex-wrap:wrap;">
+            <div>
+              <strong>${esc(g.source_file)}</strong>
+              <span class="num" style="color:#64748b;margin-right:6px;">(${esc(g.created_min)})</span>
+              <div style="color:#334155;">عدد السجلات: <strong>${g.cnt}</strong> | الإجمالي: <strong class="num">${fmt(g.total_bal)}</strong></div>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="btn btn-outline btn-sm btn-prev-legacy" data-sf="${esc(g.source_file)}" data-cm="${esc(g.created_min)}">معاينة</button>
+              <button type="button" class="btn btn-danger btn-sm btn-del-legacy" data-sf="${esc(g.source_file)}" data-cm="${esc(g.created_min)}" data-cnt="${g.cnt}">حذف هذه المجموعة فقط</button>
+            </div>
+          </div>
+        `).join('');
+
+        listEl.querySelectorAll('.btn-prev-legacy').forEach(b => {
+          b.addEventListener('click', async () => {
+            try {
+              const qs = API.qs({ source_file: b.dataset.sf, created_min: b.dataset.cm });
+              const p = await API.get(`/api/imports/legacy-group/preview${qs}`);
+              const items = p.samples || [];
+              prevEl.innerHTML = `<strong>أمثلة من "${esc(b.dataset.sf)}" (${esc(b.dataset.cm)}):</strong>` +
+                items.map(s => `<div>• MRN: ${esc(s.mrn || 'بدون')} | EPS: ${esc(s.eps || '-')} | ${esc(s.patient_name || '-')} — <span class="num">${fmt(s.bal_to_be_paid)}</span></div>`).join('');
+              prevEl.classList.remove('hidden');
+            } catch (err) {
+              toast(err.message, 'error');
+            }
+          });
+        });
+
+        listEl.querySelectorAll('.btn-del-legacy').forEach(b => {
+          b.addEventListener('click', async () => {
+            if (!confirm(`سيتم حذف ${b.dataset.cnt} سجل من "${b.dataset.sf}" (${b.dataset.cm}) فقط مع أخذ نسخة احتياطية تلقائية قبل الحذف. هل تريد المتابعة؟`)) return;
+            try {
+              const qs = API.qs({ source_file: b.dataset.sf, created_min: b.dataset.cm });
+              const r = await API.del(`/api/imports/legacy-group${qs}`);
+              toast(`تم حذف ${r.deleted_count} سجل من المجموعة بنجاح (نسخة الأمان: ${r.safety_backup})`, 'success');
+              await loadLegacyGroupsUI();
+              await loadDashboard();
+            } catch (err) {
+              toast(err.message, 'error');
+            }
+          });
+        });
+      } catch (_) {
+        sec.classList.add('hidden');
+      }
+    }
+
     $('btn-open-undo-import').addEventListener('click', async () => {
       $('ui-loading').classList.remove('hidden');
       $('ui-empty').classList.add('hidden');
       $('ui-content').classList.add('hidden');
       $('btn-confirm-undo-import').classList.add('hidden');
       openModal('undo-import-modal');
+      loadLegacyGroupsUI();
       try {
         const res = await API.get('/api/imports/last');
         $('ui-loading').classList.add('hidden');
