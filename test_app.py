@@ -932,33 +932,56 @@ def test_import_phone_and_notes_mapping_and_preserve(client):
     assert by_mrn["910003"]["phone"] == ""
     assert by_mrn["910003"]["notes"] == ""
 
-    # 2) Re-import with Arabic aliases: empty cells must NOT overwrite existing phone/notes,
-    #    non-empty cells MUST update existing phone/notes and log to audit_logs.
+    # 2) Re-import via /api/import with Arabic aliases:
+    #    Normal Excel import MUST completely ignore any MRN already in the system (no update, no insert)
+    #    and insert ONLY new MRNs linked to import_batch_id!
     csv2 = (
         "MRN,EPS,Patient name,Adm Date,Disch Date,Bal.to be paid,التصنيف,رقم الجوال,الملاحظات\n"
-        "910001,1,PHONE ONE,10/01/2026,12/01/2026,5000,تعهدات,,\n"
-        "910002,1,PHONE FLOAT,10/01/2026,12/01/2026,6000,تعهدات,0599999999,ملاحظة محدثة\n"
+        "910001,1,PHONE ONE,10/01/2026,12/01/2026,9999,تعهدات,,\n"
+        "910002,2,PHONE FLOAT NEW EPS,10/01/2026,12/01/2026,6000,تعهدات,0599999999,ملاحظة محدثة\n"
+        "910004,1,BRAND NEW MRN,10/01/2026,12/01/2026,8000,تعهدات,0551112222,مريض جديد\n"
     ).encode("utf-8")
 
     r2 = client.post("/api/import", headers=admin_h, files={"file": ("pn2.csv", csv2, "text/csv")})
     assert r2.status_code == 200, r2.text
     rep2 = r2.json()["report"]
+    assert rep2["added"] == 1
+    assert rep2["updated"] == 0
+    assert rep2["skipped"] == 2
     assert rep2["phone_imported_count"] == 1
     assert rep2["notes_imported_count"] == 1
-    assert rep2["phone_updated_count"] == 1
-    assert rep2["notes_updated_count"] == 1
 
-    by_mrn2 = {c["mrn"]: c for c in client.get("/api/cases", headers=admin_h).json()["cases"]}
-    # Preserved!
+    cases2 = client.get("/api/cases", headers=admin_h).json()["cases"]
+    assert len(cases2) == 4
+    by_mrn2 = {c["mrn"]: c for c in cases2}
+    # Existing MRNs completely untouched!
+    assert by_mrn2["910001"]["bal_to_be_paid"] == 5000.0
     assert by_mrn2["910001"]["phone"] == "0501234567"
     assert by_mrn2["910001"]["notes"] == "سطر أول\nسطر ثاني EN 123"
-    # Updated!
-    assert by_mrn2["910002"]["phone"] == "0599999999"
-    assert by_mrn2["910002"]["notes"] == "ملاحظة محدثة"
+    assert by_mrn2["910002"]["phone"] == "512345678"
+    assert by_mrn2["910002"]["notes"] == "ملاحظة أولية"
+    # Brand new MRN inserted and linked to batch_id!
+    assert by_mrn2["910004"]["phone"] == "0551112222"
+    assert by_mrn2["910004"]["notes"] == "مريض جديد"
+    assert by_mrn2["910004"]["import_batch_id"] == rep2["batch_id"]
 
-    # Verify Audit Log recorded the phone/notes update
-    audit = client.get("/api/audit?category=import", headers=admin_h).json()["logs"]
-    assert any("910002" in (l.get("mrn") or "") and "0599999999" in (l.get("details") or "") for l in audit)
+    # 3) Reconciliation (/api/reconcile/*) MUST still match existing MRNs normally!
+    rec_csv = (
+        "MRN,EPS,Patient name,Bal.to be paid\n"
+        "910001,1,PHONE ONE,3000\n"
+        "999999,1,NOT IN SYSTEM,12345\n"
+    ).encode("utf-8")
+    rp = client.post("/api/reconcile/preview", headers=admin_h, files={"file": ("rec.csv", rec_csv, "text/csv")})
+    assert rp.status_code == 200, rp.text
+    p = rp.json()
+    assert p["summary"]["changed_count"] == 1
+    assert p["summary"]["extra_in_file_count"] == 1
+    ra = client.post("/api/reconcile/apply", headers=admin_h, json={"filename": "rec.csv", "items": p["items"]})
+    assert ra.status_code == 200, ra.text
+    after_rec = {c["mrn"]: c for c in client.get("/api/cases", headers=admin_h).json()["cases"]}
+    assert after_rec["910001"]["remaining_amount"] == 3000.0
+    assert after_rec["910001"]["collected_amount"] == 2000.0
+    assert "999999" not in after_rec
 
 
 
