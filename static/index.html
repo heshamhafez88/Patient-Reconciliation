@@ -123,6 +123,10 @@
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
             مطابقة الأرصدة (Excel)
           </button>
+          <button class="btn btn-outline hidden" id="btn-open-undo-import" title="التراجع عن وحذف آخر ملف Excel تم رفعه" style="border-color:#f97316;color:#c2410c;background:#fff7ed;">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+            حذف آخر ملف Excel
+          </button>
           <button class="btn btn-danger hidden" id="btn-open-reset-all" title="حذف جميع بيانات المرضى (مدير النظام فقط)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
             حذف جميع البيانات
@@ -648,6 +652,58 @@
         <button type="submit" class="btn btn-primary">حفظ الحالة</button>
       </div>
     </form>
+  </div>
+
+  <!-- ═══ UNDO LAST IMPORT MODAL (ADMIN ONLY) ═══ -->
+  <div id="undo-import-modal" class="modal hidden">
+    <div class="modal-header" style="background:#fff7ed;border-bottom-color:#fed7aa;">
+      <h3 style="color:#c2410c;">حذف آخر نسخة ملف Excel تم رفعها</h3>
+      <button class="btn btn-sm btn-outline" data-close-modal="undo-import-modal">×</button>
+    </div>
+    <div class="modal-body">
+      <div id="ui-loading" style="text-align:center;padding:16px;color:#0f4c81;font-weight:700;">جاري جلب بيانات آخر دفعة استيراد...</div>
+      <div id="ui-empty" class="hidden" style="text-align:center;padding:16px;color:#64748b;font-weight:600;">
+        لا توجد أي دفعة استيراد مسجلة يمكن التراجع عنها.
+      </div>
+      <div id="ui-content" class="hidden">
+        <div style="background:#f8fafc;border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:12px;font-size:12.5px;line-height:1.8;">
+          <div><strong>اسم الملف:</strong> <span id="ui-filename">-</span></div>
+          <div><strong>تاريخ ووقت الرفع:</strong> <span id="ui-uploaded-at" class="num">-</span></div>
+          <div><strong>رُفع بواسطة:</strong> <span id="ui-uploaded-by">-</span></div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;">
+          <div class="stat-box" style="background:#fff7ed;border-color:#fed7aa;">
+            <div class="n" id="ui-linked-count" style="color:#c2410c;">0</div>
+            <div class="l">السجلات المضافة التي ستُحذف</div>
+          </div>
+          <div class="stat-box" style="background:#fef2f2;border-color:#fecaca;">
+            <div class="n" id="ui-linked-amount" style="color:#991b1b;font-size:17px;">0.00</div>
+            <div class="l">إجمالي مبالغها المستحقة</div>
+          </div>
+        </div>
+
+        <div id="ui-updated-warning" class="hidden" style="background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;padding:10px 12px;font-size:12px;color:#92400e;margin-bottom:12px;">
+          <div style="font-weight:700;margin-bottom:6px;">تنبيه: هذا الملف قام أيضاً بتحديث <span id="ui-updated-count">0</span> سجل قديم موجود مسبقاً!</div>
+          <label class="check-row" style="margin-bottom:4px;">
+            <input type="radio" name="ui-mode" value="delete_added" checked />
+            <span>حذف السجلات الجديدة المضافة فقط (مع إبقاء التحديثات على السجلات القديمة)</span>
+          </label>
+          <label class="check-row" id="ui-restore-option">
+            <input type="radio" name="ui-mode" value="restore_backup" />
+            <span>استعادة النسخة الاحتياطية الكاملة لما قبل رفع هذا الملف (<span id="ui-backup-name" class="num"></span>)</span>
+          </label>
+        </div>
+
+        <div style="font-size:11.5px;color:#166534;font-weight:600;">
+          سيتم أخذ نسخة احتياطية احترازية تلقائياً داخل مجلد backups قبل تنفيذ عملية الحذف.
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-outline" data-close-modal="undo-import-modal">إلغاء</button>
+      <button type="button" class="btn hidden" id="btn-confirm-undo-import" style="background:#c2410c;color:#fff;">تأكيد حذف آخر نسخة</button>
+    </div>
   </div>
 
   <!-- ═══ RECONCILIATION MODAL (PREVIEW & APPLY) ═══ -->
