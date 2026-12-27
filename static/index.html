@@ -521,12 +521,20 @@
             </div>
           </div>
         </div>
-        <div id="dr-rem-warning" class="hidden" style="color:#b91c1c;background:#fee2e2;border:1px solid #fecaca;border-radius:6px;padding:6px 10px;font-size:12px;font-weight:700;margin-bottom:10px;">
-          المبلغ المتبقي أكبر من المستحق الأصلي
+        <div id="dr-rem-warning" class="hidden" style="color:#b91c1c;background:#fee2e2;border:1px solid #fecaca;border-radius:6px;padding:6px 10px;font-size:12px;font-weight:700;margin-bottom:8px;">
+          مجموع المحصّل والمتبقي أكبر من المستحق الأصلي
+        </div>
+
+        <div id="dr-discount-box" style="background:#fff7ed;border:1px solid #fdba74;border-radius:8px;padding:8px 12px;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;color:#9a3412;font-size:13px;font-weight:700;">
+          <span>الخصم الذي تم <span id="lock-disc" class="hidden" style="color:#64748b;font-size:11px;">🔒 مقفل</span>:</span>
+          <span class="num" style="display:flex;align-items:center;gap:6px;">
+            <span id="dr-discount-display" style="font-size:15px;">0.00</span>
+            <span id="dr-discount-pct" class="hidden" style="font-size:11px;background:#ffedd5;color:#9a3412;padding:1px 6px;border-radius:999px;border:1px solid #fdba74;"></span>
+          </span>
         </div>
 
         <div class="remaining-preview" id="dr-rem-preview-box" style="margin-bottom:12px;">
-          <span>الرصيد المتبقي (يحسب تلقائياً):</span>
+          <span>الرصيد المتبقي (في السيستم):</span>
           <span id="dr-rem-preview" class="num">0.00</span>
         </div>
 
