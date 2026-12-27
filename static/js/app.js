@@ -171,6 +171,7 @@
 
     $('btn-open-import').classList.toggle('hidden', !p.can_import);
     $('btn-open-reconcile').classList.toggle('hidden', !(p.can_import && p.can_edit_amounts));
+    $('btn-open-undo-import').classList.toggle('hidden', u.role !== 'admin');
     $('btn-open-reset-all').classList.toggle('hidden', u.role !== 'admin');
     $('btn-open-add-case').classList.toggle('hidden', !p.can_add_manual_case);
     $('btn-open-categories').classList.toggle('hidden', !p.can_manage_categories);
@@ -1444,6 +1445,73 @@
       $('missing-toggle-label').classList.remove('active');
       updateSortUI();
       loadDashboard();
+    });
+
+    // ─── Undo Last Import Modal (Admin Only) ────────────────
+    $('btn-open-undo-import').addEventListener('click', async () => {
+      $('ui-loading').classList.remove('hidden');
+      $('ui-empty').classList.add('hidden');
+      $('ui-content').classList.add('hidden');
+      $('btn-confirm-undo-import').classList.add('hidden');
+      openModal('undo-import-modal');
+      try {
+        const res = await API.get('/api/imports/last');
+        $('ui-loading').classList.add('hidden');
+        if (!res.has_last || !res.batch) {
+          $('ui-empty').classList.remove('hidden');
+          return;
+        }
+        const b = res.batch;
+        $('ui-filename').textContent = b.filename || '-';
+        $('ui-uploaded-at').textContent = b.uploaded_at || '-';
+        $('ui-uploaded-by').textContent = b.uploaded_by || '-';
+        $('ui-linked-count').textContent = res.linked_cases_count || 0;
+        $('ui-linked-amount').textContent = fmt(res.linked_total_amount || 0);
+
+        const updCnt = Number(b.updated_count || 0);
+        const warnBox = $('ui-updated-warning');
+        if (updCnt > 0) {
+          $('ui-updated-count').textContent = updCnt;
+          $('ui-restore-option').classList.toggle('hidden', !res.has_backup);
+          $('ui-backup-name').textContent = b.backup_filename || '';
+          warnBox.classList.remove('hidden');
+        } else {
+          warnBox.classList.add('hidden');
+        }
+        const defRadio = document.querySelector('input[name="ui-mode"][value="delete_added"]');
+        if (defRadio) defRadio.checked = true;
+
+        $('ui-content').classList.remove('hidden');
+        $('btn-confirm-undo-import').classList.remove('hidden');
+      } catch (err) {
+        $('ui-loading').classList.add('hidden');
+        closeModal('undo-import-modal');
+        toast(err.message, 'error');
+      }
+    });
+
+    $('btn-confirm-undo-import').addEventListener('click', async () => {
+      const checkedRadio = document.querySelector('input[name="ui-mode"]:checked');
+      const mode = checkedRadio ? checkedRadio.value : 'delete_added';
+      const btn = $('btn-confirm-undo-import');
+      btn.disabled = true;
+      btn.textContent = 'جاري التنفيذ...';
+      try {
+        const res = await API.del(`/api/imports/last?mode=${encodeURIComponent(mode)}`);
+        closeModal('undo-import-modal');
+        if (res.mode === 'restore_backup') {
+          toast(`تمت استعادة النسخة السابقة لملف "${res.filename}" بنجاح`, 'success');
+        } else {
+          toast(`تم حذف آخر ملف Excel "${res.filename}" (${res.deleted_count} سجل) بنجاح`, 'success');
+        }
+        await loadDashboard();
+        if (state.activeView === 'audit') await loadAuditLogs();
+      } catch (err) {
+        toast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'تأكيد حذف آخر نسخة';
+      }
     });
 
     // ─── Reconciliation Modal (Preview & Apply) ──────────────
