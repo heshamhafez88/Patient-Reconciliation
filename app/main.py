@@ -68,6 +68,8 @@ class ChangePasswordRequest(BaseModel):
 class CaseFollowupUpdate(BaseModel):
     followup_status: str
     collected_amount: float = Field(ge=0)
+    remaining_amount: Optional[float] = Field(default=None, ge=0)
+    discount: Optional[float] = None
     last_contact_date: Optional[str] = ""
     next_followup_date: Optional[str] = ""
     assigned_to: Optional[str] = ""
@@ -1093,19 +1095,41 @@ def update_followup(
             date_failed = False
 
         old_collected = round(_safe_float(row["collected_amount"]), 2)
+        old_remaining = round(_safe_float(row["remaining_amount"]), 2)
+        old_discount = round(_safe_float(row["discount"] if "discount" in row.keys() else 0.0), 2)
         new_collected = round(_safe_float(payload.collected_amount), 2)
-        if (abs(new_bal - old_bal) >= 0.005 or abs(new_collected - old_collected) >= 0.005) and not user["permissions"].get("can_edit_amounts", False):
+        if payload.remaining_amount is not None:
+            new_remaining = round(_safe_float(payload.remaining_amount), 2)
+            new_discount = round(new_bal - new_collected - new_remaining, 2)
+        else:
+            new_discount = old_discount
+            new_remaining = round(new_bal - new_collected - new_discount, 2)
+
+        if abs(new_discount) < 0.005:
+            new_discount = 0.0
+
+        amounts_changed = (
+            abs(new_bal - old_bal) >= 0.005
+            or abs(new_collected - old_collected) >= 0.005
+            or abs(new_remaining - old_remaining) >= 0.005
+            or abs(new_discount - old_discount) >= 0.005
+        )
+        if amounts_changed and not user["permissions"].get("can_edit_amounts", False):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="ليس لديك صلاحية تعديل المبالغ المالية",
             )
-        if new_collected > new_bal:
+        if new_discount < -0.005:
+            raise HTTPException(
+                status_code=400,
+                detail="مجموع المحصّل والمتبقي أكبر من المستحق الأصلي",
+            )
+        if new_collected > new_bal + 0.005:
             raise HTTPException(
                 status_code=400,
                 detail=f"المبلغ المحصّل ({new_collected:,.2f}) لا يمكن أن يتجاوز المبلغ المستحق ({new_bal:,.2f})",
             )
 
-        new_remaining = round(new_bal - new_collected, 2)
         amount_delta = round(new_collected - old_collected, 2)
         new_status = payload.followup_status
         if not date_failed and new_status == "تحتاج مراجعة تاريخ" and (new_adm or new_disch):
@@ -1150,6 +1174,7 @@ def update_followup(
                 followup_status = ?,
                 collected_amount = ?,
                 remaining_amount = ?,
+                discount = ?,
                 last_contact_date = ?,
                 next_followup_date = ?,
                 assigned_to = ?,
@@ -1180,6 +1205,7 @@ def update_followup(
                 new_status,
                 new_collected,
                 new_remaining,
+                new_discount,
                 (payload.last_contact_date or "").strip(),
                 (payload.next_followup_date or "").strip(),
                 (payload.assigned_to or "").strip(),
@@ -1214,12 +1240,18 @@ def update_followup(
         if amount_delta != 0:
             action_label = "تسجيل سداد" if amount_delta > 0 else "تعديل مبلغ محصّل"
             changes.append(f"المحصّل: {old_collected:,.2f} ← {new_collected:,.2f} (الفرق: {amount_delta:+,.2f})")
+        elif abs(new_discount - old_discount) >= 0.005 or abs(new_remaining - old_remaining) >= 0.005:
+            action_label = "تعديل المتبقي/الخصم"
         elif old_mrn != new_mrn or old_eps != new_eps or old_name != new_name or old_adm != new_adm or old_disch != new_disch or old_bal != new_bal:
             action_label = "تعديل/استكمال بيانات الحالة"
         elif old_cat != new_cat:
             action_label = "تغيير التصنيف"
         else:
             action_label = "تحديث حالة متابعة"
+        if abs(new_remaining - old_remaining) >= 0.005:
+            changes.append(f"المتبقي في السيستم: {old_remaining:,.2f} ← {new_remaining:,.2f}")
+        if abs(new_discount - old_discount) >= 0.005:
+            changes.append(f"الخصم: {old_discount:,.2f} ← {new_discount:,.2f}")
         if (payload.last_contact_date or "").strip() != (row["last_contact_date"] or ""):
             changes.append(f"آخر تواصل: {payload.last_contact_date}")
         if (payload.next_followup_date or "").strip() != (row["next_followup_date"] or ""):
@@ -1242,8 +1274,8 @@ def update_followup(
             mrn=new_mrn or "",
             eps=new_eps or "",
             amount_delta=amount_delta if amount_delta != 0 else None,
-            old_value=f"{old_status} | {old_cat} | {old_bal:.2f} | {old_collected:.2f}",
-            new_value=f"{new_status} | {new_cat} | {new_bal:.2f} | {new_collected:.2f}",
+            old_value=f"{old_status} | {old_cat} | {old_bal:.2f} | {old_collected:.2f} | {old_remaining:.2f} | خصم: {old_discount:.2f}",
+            new_value=f"{new_status} | {new_cat} | {new_bal:.2f} | {new_collected:.2f} | {new_remaining:.2f} | خصم: {new_discount:.2f}",
         )
         conn.commit()
 
