@@ -986,6 +986,97 @@ def test_import_phone_and_notes_mapping_and_preserve(client):
     assert "999999" not in after_rec
 
 
+def test_discount_auto_calc_save_audit_and_rbac(client):
+    import io, openpyxl
+
+    admin_h, _ = _login(client, "HISHAM", config.DEFAULT_ADMIN_PASSWORD)
+    # Create case with balance 29108.36
+    c_res = client.post(
+        "/api/cases",
+        headers=admin_h,
+        json={"mrn": "950001", "eps": "1", "patient_name": "مريض خصم", "bal_to_be_paid": 29108.36},
+    )
+    assert c_res.status_code == 200, c_res.text
+    cid = c_res.json()["case"]["id"]
+
+    # Case 1: collected=5119.30, remaining=20000.00 -> discount=3989.06
+    u1 = client.put(
+        f"/api/cases/{cid}/followup",
+        headers=admin_h,
+        json={
+            "followup_status": "تم السداد جزئياً",
+            "collected_amount": 5119.30,
+            "remaining_amount": 20000.00,
+        },
+    )
+    assert u1.status_code == 200, u1.text
+    c1 = u1.json()["case"]
+    assert c1["collected_amount"] == 5119.30
+    assert c1["remaining_amount"] == 20000.00
+    assert c1["discount"] == 3989.06
+
+    # Verify Audit Log includes discount change
+    logs = client.get(f"/api/cases/{cid}", headers=admin_h).json()["audit_logs"]
+    assert any("الخصم" in (l.get("details") or "") and "3,989.06" in (l.get("details") or "") for l in logs)
+
+    # Verify Excel export includes "الخصم" column when discount exists
+    exp = client.get("/api/export/excel", headers=admin_h)
+    assert exp.status_code == 200
+    wb = openpyxl.load_workbook(io.BytesIO(exp.content))
+    headers = [wb.active.cell(row=3, column=col).value for col in range(1, 22)]
+    assert "الخصم" in headers
+
+    # Case 2: negative discount (collected + remaining > bal) -> 400
+    bad = client.put(
+        f"/api/cases/{cid}/followup",
+        headers=admin_h,
+        json={
+            "followup_status": "تم السداد جزئياً",
+            "collected_amount": 15000.00,
+            "remaining_amount": 20000.00,
+        },
+    )
+    assert bad.status_code == 400
+
+    # Case 3: collected=5119.30, remaining=23989.06 -> discount=0.00
+    u2 = client.put(
+        f"/api/cases/{cid}/followup",
+        headers=admin_h,
+        json={
+            "followup_status": "تم السداد جزئياً",
+            "collected_amount": 5119.30,
+            "remaining_amount": 23989.06,
+        },
+    )
+    assert u2.status_code == 200, u2.text
+    assert u2.json()["case"]["discount"] == 0.0
+
+    # Case 4: RBAC — collector WITHOUT can_edit_amounts cannot change remaining_amount / discount
+    client.post(
+        "/api/users",
+        headers=admin_h,
+        json={
+            "username": "disc_col",
+            "display_name": "موظف بدون مبالغ",
+            "password": "Password1",
+            "role": "collector",
+            "can_edit_followup": True,
+            "can_edit_amounts": False,
+        },
+    )
+    col_h, _ = _login(client, "disc_col", "Password1")
+    forb = client.put(
+        f"/api/cases/{cid}/followup",
+        headers=col_h,
+        json={
+            "followup_status": "تم السداد جزئياً",
+            "collected_amount": 5119.30,
+            "remaining_amount": 10000.00,
+        },
+    )
+    assert forb.status_code == 403
+
+
 
 
 
