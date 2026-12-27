@@ -1076,6 +1076,61 @@ def test_discount_auto_calc_save_audit_and_rbac(client):
     )
     assert forb.status_code == 403
 
+    # Case 5: Incremental follow-up mode (relative to prev_remaining = 23989.06)
+    #   new_paid = 10000.00, new_remaining = 10000.00 -> new_discount = 3989.06
+    inc = client.put(
+        f"/api/cases/{cid}/followup",
+        headers=admin_h,
+        json={
+            "followup_status": "تم السداد جزئياً",
+            "new_paid": 10000.00,
+            "new_remaining": 10000.00,
+        },
+    )
+    assert inc.status_code == 200, inc.text
+    c_inc = inc.json()["case"]
+    assert c_inc["collected_amount"] == 15119.30
+    assert c_inc["remaining_amount"] == 10000.00
+    assert c_inc["discount"] == 3989.06
+
+    # No-change follow-up (new_paid=0, new_remaining=10000) preserves cumulative discount!
+    inc2 = client.put(
+        f"/api/cases/{cid}/followup",
+        headers=admin_h,
+        json={
+            "followup_status": "تم التواصل",
+            "new_paid": 0.00,
+            "new_remaining": 10000.00,
+        },
+    )
+    assert inc2.status_code == 200, inc2.text
+    assert inc2.json()["case"]["discount"] == 3989.06
+    assert inc2.json()["case"]["collected_amount"] == 15119.30
+
+    # Incremental negative discount -> 400
+    inc_bad = client.put(
+        f"/api/cases/{cid}/followup",
+        headers=admin_h,
+        json={
+            "followup_status": "تم السداد جزئياً",
+            "new_paid": 6000.00,
+            "new_remaining": 6000.00,
+        },
+    )
+    assert inc_bad.status_code == 400
+
+    # Incremental RBAC -> 403 for user without can_edit_amounts
+    inc_forb = client.put(
+        f"/api/cases/{cid}/followup",
+        headers=col_h,
+        json={
+            "followup_status": "تم السداد جزئياً",
+            "new_paid": 1000.00,
+            "new_remaining": 9000.00,
+        },
+    )
+    assert inc_forb.status_code == 403
+
 
 
 
