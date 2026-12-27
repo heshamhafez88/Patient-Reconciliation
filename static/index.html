@@ -510,31 +510,36 @@
 
         <div class="form-row">
           <div class="form-group" style="margin-bottom:6px;">
-            <label for="dr-collected">المبلغ المحصّل حتى الآن <span id="lock-col" class="hidden" style="color:#64748b;font-size:11px;">🔒 مقفل</span></label>
-            <input id="dr-collected" class="input" type="number" step="0.01" min="0" required />
+            <label for="dr-collected">دفعة جديدة محصّلة الآن <span id="lock-col" class="hidden" style="color:#64748b;font-size:11px;">🔒 مقفل</span></label>
+            <input id="dr-collected" class="input" type="number" step="0.01" min="0" value="0.00" required />
           </div>
           <div class="form-group" style="margin-bottom:6px;">
-            <label for="dr-system-remaining">المبلغ المتبقي في السيستم حتى الآن <span id="lock-rem" class="hidden" style="color:#64748b;font-size:11px;">🔒 مقفل</span></label>
+            <label for="dr-system-remaining">المبلغ المتبقي في السيستم بعد المتابعة <span id="lock-rem" class="hidden" style="color:#64748b;font-size:11px;">🔒 مقفل</span></label>
             <div style="display:flex;gap:6px;">
               <input id="dr-system-remaining" class="input" type="number" step="0.01" min="0" placeholder="0.00" />
-              <button type="button" class="btn btn-outline btn-sm" id="dr-btn-full-paid" title="تعيين كامل المبلغ">كامل</button>
+              <button type="button" class="btn btn-outline btn-sm" id="dr-btn-full-paid" title="تعيين كامل المتبقي">كامل</button>
             </div>
           </div>
         </div>
         <div id="dr-rem-warning" class="hidden" style="color:#b91c1c;background:#fee2e2;border:1px solid #fecaca;border-radius:6px;padding:6px 10px;font-size:12px;font-weight:700;margin-bottom:8px;">
-          مجموع المحصّل والمتبقي أكبر من المستحق الأصلي
+          المبلغ المدخل أكبر من الرصيد المتبقي قبل المتابعة
         </div>
 
-        <div id="dr-discount-box" style="background:#fff7ed;border:1px solid #fdba74;border-radius:8px;padding:8px 12px;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;color:#9a3412;font-size:13px;font-weight:700;">
-          <span>الخصم الذي تم <span id="lock-disc" class="hidden" style="color:#64748b;font-size:11px;">🔒 مقفل</span>:</span>
-          <span class="num" style="display:flex;align-items:center;gap:6px;">
-            <span id="dr-discount-display" style="font-size:15px;">0.00</span>
-            <span id="dr-discount-pct" class="hidden" style="font-size:11px;background:#ffedd5;color:#9a3412;padding:1px 6px;border-radius:999px;border:1px solid #fdba74;"></span>
-          </span>
+        <div id="dr-discount-box" style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:8px 12px;margin-bottom:8px;color:#475569;font-size:13px;font-weight:700;">
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <span>الخصم الذي تم في هذه المتابعة <span id="lock-disc" class="hidden" style="color:#64748b;font-size:11px;">🔒 مقفل</span>:</span>
+            <span class="num" style="display:flex;align-items:center;gap:6px;">
+              <span id="dr-discount-display" style="font-size:15px;">0.00</span>
+              <span id="dr-discount-pct" class="hidden" style="font-size:11px;background:#ffedd5;color:#9a3412;padding:1px 6px;border-radius:999px;border:1px solid #fdba74;"></span>
+            </span>
+          </div>
+          <div id="dr-prev-discount-note" class="hidden" style="font-size:11px;font-weight:600;color:#64748b;margin-top:4px;text-align:right;">
+            إجمالي الخصومات السابقة المسجلة: <span id="dr-prev-discount-val" class="num">0.00</span>
+          </div>
         </div>
 
         <div class="remaining-preview" id="dr-rem-preview-box" style="margin-bottom:12px;">
-          <span>الرصيد المتبقي (في السيستم):</span>
+          <span>الرصيد المتبقي بعد المتابعة:</span>
           <span id="dr-rem-preview" class="num">0.00</span>
         </div>
 
