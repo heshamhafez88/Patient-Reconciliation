@@ -1084,14 +1084,21 @@
           تفاصيل الناقص: بدون MRN: <strong>${r.missing_mrn_count || 0}</strong> | بدون/خطأ تاريخ: <strong>${r.missing_date_count || 0}</strong> | بدون/نص مبلغ: <strong>${r.missing_amount_count || 0}</strong>
         </div>
         <div style="margin-top:8px;background:#f0f9ff;border:1px solid #bae6fd;border-radius:8px;padding:7px 10px;font-size:12px;color:#0f4c81;text-align:center;">
-          ربط الأعمدة تلقائياً:
-          رقم الجوال مستورد لـ <strong>${r.phone_imported_count || 0}</strong> صف
-          ${r.phone_updated_count ? `<span style="color:#0369a1;">(محدّث: ${r.phone_updated_count})</span>` : ''}
-          ${r.phone_col_mapped ? '' : '<span style="color:#64748b;">(لا يوجد عمود جوال بالملف)</span>'}
-          &nbsp;|&nbsp;
-          الملاحظات مستوردة لـ <strong>${r.notes_imported_count || 0}</strong> صف
-          ${r.notes_updated_count ? `<span style="color:#0369a1;">(محدّث: ${r.notes_updated_count})</span>` : ''}
-          ${r.notes_col_mapped ? '' : '<span style="color:#64748b;">(لا يوجد عمود ملاحظات بالملف)</span>'}
+          <div>
+            ربط رقم الجوال:
+            ${r.phone_col_mapped
+              ? `<strong>${esc(r.phone_col_name || 'phone')} ← رقم الجوال</strong> | تم إدراج <strong>${r.phone_imported_count || 0}</strong> صف`
+              : '<span style="color:#64748b;">لا يوجد عمود جوال بالملف</span>'}
+            ${(r.phone_samples && r.phone_samples.length)
+              ? `<div style="margin-top:4px;font-size:11.5px;color:#0369a1;">أمثلة مستوردة: ${r.phone_samples.map(p => `<code dir="ltr" style="background:#e0f2fe;padding:1px 6px;border-radius:4px;margin:0 2px;">${esc(p)}</code>`).join(' ')}</div>`
+              : ''}
+          </div>
+          <div style="margin-top:4px;">
+            الملاحظات:
+            ${r.notes_col_mapped
+              ? `مستوردة لـ <strong>${r.notes_imported_count || 0}</strong> صف`
+              : '<span style="color:#64748b;">لا يوجد عمود ملاحظات بالملف</span>'}
+          </div>
         </div>
         ${totalRowHtml}
         ${unparsedHtml}
