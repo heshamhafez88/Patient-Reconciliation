@@ -10,7 +10,7 @@ from typing import Any, List, Optional, Tuple
 import openpyxl
 from hijridate import Hijri
 
-from .database import log_audit
+from .database import create_backup, log_audit
 
 
 HEADER_ALIASES = {
@@ -465,6 +465,17 @@ def import_file_to_db(
     unparsed_dates = []
     now_ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
+    # Take an automatic safety backup before modifying DB with a new import
+    pre_backup = create_backup(prefix="pre_import")
+    batch_cur = conn.execute(
+        """
+        INSERT INTO import_logs (filename, uploaded_by, uploaded_at, added_count, updated_count, backup_path)
+        VALUES (?, ?, ?, 0, 0, ?)
+        """,
+        (filename, username, now_ts, str(pre_backup)),
+    )
+    import_batch_id = batch_cur.lastrowid
+
     for excel_row_offset, row in enumerate(rows[header_idx + 1 :], start=header_idx + 2):
         # Skip ONLY rows that are 100% completely empty
         if not row or all(c is None or str(c).strip() == "" for c in row):
@@ -572,8 +583,8 @@ def import_file_to_db(
                     bal_to_be_paid, raw_amount, category, raw_data,
                     missing_fields, has_missing_data, is_total_row,
                     followup_status, collected_amount, remaining_amount,
-                    notes, is_deleted, source_file, created_at, updated_at, updated_by
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 0, ?, ?, ?, ?)
+                    notes, is_deleted, source_file, import_batch_id, created_at, updated_at, updated_by
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 0, ?, ?, ?, ?, ?)
                 """,
                 (
                     mrn,
@@ -599,6 +610,7 @@ def import_file_to_db(
                     bal,
                     notes_from_file,
                     filename,
+                    import_batch_id,
                     now_ts,
                     now_ts,
                     username,
@@ -678,6 +690,11 @@ def import_file_to_db(
     saved_rows = added + updated + skipped
 
     conn.execute(
+        "UPDATE import_logs SET added_count = ?, updated_count = ? WHERE id = ?",
+        (added, updated, import_batch_id),
+    )
+
+    conn.execute(
         """
         INSERT INTO import_batches (
             filename, username, total_rows, added_count, updated_count,
@@ -713,6 +730,8 @@ def import_file_to_db(
     conn.commit()
 
     return {
+        "batch_id": import_batch_id,
+        "backup_file": pre_backup.name,
         "filename": filename,
         "total_rows": source_non_empty_rows,
         "source_non_empty_rows": source_non_empty_rows,
