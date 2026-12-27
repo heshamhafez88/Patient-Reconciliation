@@ -40,8 +40,18 @@ HEADER_ALIASES = {
     "المبلغ المستحق": "bal_to_be_paid",
     "التصنيف": "category",
     "category": "category",
+    "phone": "phone",
+    "mobile": "phone",
+    "tel": "phone",
+    "رقم الجوال": "phone",
+    "الجوال": "phone",
+    "رقم الهاتف": "phone",
     "الملاحظات": "notes",
+    "ملاحظات": "notes",
+    "ملاحظة": "notes",
     "notes": "notes",
+    "note": "notes",
+    "remarks": "notes",
 }
 
 TOTAL_KEYWORDS = ("total", "grand total", "المجموع", "الإجمالي", "الاجمالي", "اجمالي", "إجمالي")
@@ -70,6 +80,25 @@ def _norm_id(val: Any) -> Optional[str]:
         return None
     if s.endswith(".0") and s[:-2].isdigit():
         return s[:-2]
+    return s
+
+
+def _norm_phone(val: Any) -> str:
+    """Normalize phone number as TEXT, preserving leading zeros and stripping trailing .0 floats."""
+    if val is None or isinstance(val, bool):
+        return ""
+    if isinstance(val, float):
+        if val.is_integer():
+            return str(int(val))
+        return str(val).strip()
+    if isinstance(val, int):
+        return str(val)
+    s = str(val).strip()
+    if not s:
+        return ""
+    s_ascii = s.translate(ARABIC_DIGITS_MAP)
+    if s_ascii.endswith(".0") and s_ascii[:-2].isdigit():
+        return s_ascii[:-2]
     return s
 
 
@@ -460,6 +489,12 @@ def import_file_to_db(
     missing_mrn_count = 0
     missing_date_count = 0
     missing_amount_count = 0
+    phone_imported_count = 0
+    notes_imported_count = 0
+    phone_updated_count = 0
+    notes_updated_count = 0
+    phone_col_mapped = "phone" in col_map
+    notes_col_mapped = "notes" in col_map
     total_rows_detected = []
     fixed_samples = []
     unparsed_dates = []
@@ -489,7 +524,13 @@ def import_file_to_db(
         patient_name = str(get_col(row, "patient_name") or "").strip()
         bal, raw_amount, amount_missing = _parse_amount_safe(get_col(row, "bal_to_be_paid"))
         category = str(get_col(row, "category") or "تعهدات").strip() or "تعهدات"
-        notes_from_file = str(get_col(row, "notes") or "").strip()
+        phone_from_file = _norm_phone(get_col(row, "phone"))
+        raw_notes_val = get_col(row, "notes")
+        notes_from_file = "" if raw_notes_val is None else str(raw_notes_val).strip()
+        if phone_from_file:
+            phone_imported_count += 1
+        if notes_from_file:
+            notes_imported_count += 1
 
         # Preserve any extra columns from Excel in raw_data JSON
         raw_extra = {}
@@ -583,8 +624,8 @@ def import_file_to_db(
                     bal_to_be_paid, raw_amount, category, raw_data,
                     missing_fields, has_missing_data, is_total_row,
                     followup_status, collected_amount, remaining_amount,
-                    notes, is_deleted, source_file, import_batch_id, created_at, updated_at, updated_by
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 0, ?, ?, ?, ?, ?)
+                    notes, phone, is_deleted, source_file, import_batch_id, created_at, updated_at, updated_by
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 0, ?, ?, ?, ?, ?)
                 """,
                 (
                     mrn,
@@ -609,6 +650,7 @@ def import_file_to_db(
                     followup_status,
                     bal,
                     notes_from_file,
+                    phone_from_file,
                     filename,
                     import_batch_id,
                     now_ts,
@@ -618,6 +660,13 @@ def import_file_to_db(
             )
             added += 1
         else:
+            existing_phone = (existing["phone"] or "").strip()
+            existing_notes = (existing["notes"] or "").strip()
+            final_phone = phone_from_file if phone_from_file else existing_phone
+            final_notes = notes_from_file if notes_from_file else existing_notes
+            phone_changed = bool(phone_from_file) and (phone_from_file != existing_phone)
+            notes_changed = bool(notes_from_file) and (notes_from_file != existing_notes)
+
             changed = (
                 existing["patient_name"] != patient_name
                 or existing["adm_date"] != d_info["adm_date"]
@@ -626,6 +675,8 @@ def import_file_to_db(
                 or existing["category"] != category
                 or (existing["raw_data"] or "{}") != raw_data_json
                 or existing["is_deleted"] == 1
+                or phone_changed
+                or notes_changed
             )
             if not changed:
                 skipped += 1
@@ -653,6 +704,8 @@ def import_file_to_db(
                     raw_data = ?,
                     missing_fields = ?,
                     has_missing_data = ?,
+                    phone = ?,
+                    notes = ?,
                     is_deleted = 0,
                     deleted_at = NULL,
                     deleted_by = NULL,
@@ -679,12 +732,33 @@ def import_file_to_db(
                     raw_data_json,
                     missing_fields_str,
                     has_missing_data,
+                    final_phone,
+                    final_notes,
                     filename,
                     now_ts,
                     username,
                     existing["id"],
                 ),
             )
+            if phone_changed or notes_changed:
+                change_parts = []
+                if phone_changed:
+                    phone_updated_count += 1
+                    change_parts.append(f"الجوال: ({existing_phone or 'فارغ'}) ← ({final_phone})")
+                if notes_changed:
+                    notes_updated_count += 1
+                    change_parts.append(f"الملاحظات: ({existing_notes or 'فارغ'}) ← ({final_notes})")
+                log_audit(
+                    conn,
+                    action="ربط/تحديث جوال وملاحظات من Excel",
+                    category="import",
+                    username=username,
+                    display_name=display_name,
+                    case_id=existing["id"],
+                    mrn=mrn or "",
+                    eps=eps or "",
+                    details=f"الملف: {filename} | " + " | ".join(change_parts),
+                )
             updated += 1
 
     saved_rows = added + updated + skipped
@@ -724,7 +798,9 @@ def import_file_to_db(
             f"الملف: {filename} | صفوف الملف: {source_non_empty_rows} | محفوظة: {saved_rows} | "
             f"مضاف: {added} | محدّث: {updated} | متخطى: {skipped} | "
             f"بيانات ناقصة: {missing_data_count} | صفوف إجمالي: {len(total_rows_detected)} | "
-            f"هجري محوّل: {hijri_converted} | تواريخ معدّلة: {dates_fixed}"
+            f"هجري محوّل: {hijri_converted} | تواريخ معدّلة: {dates_fixed} | "
+            f"أرقام جوال مستوردة: {phone_imported_count} (محدّثة: {phone_updated_count}) | "
+            f"ملاحظات مستوردة: {notes_imported_count} (محدّثة: {notes_updated_count})"
         ),
     )
     conn.commit()
@@ -747,6 +823,12 @@ def import_file_to_db(
         "missing_mrn_count": missing_mrn_count,
         "missing_date_count": missing_date_count,
         "missing_amount_count": missing_amount_count,
+        "phone_imported_count": phone_imported_count,
+        "notes_imported_count": notes_imported_count,
+        "phone_updated_count": phone_updated_count,
+        "notes_updated_count": notes_updated_count,
+        "phone_col_mapped": phone_col_mapped,
+        "notes_col_mapped": notes_col_mapped,
         "total_rows_detected": total_rows_detected,
         "unparsed_dates": unparsed_dates,
         "fixed_samples": fixed_samples,
