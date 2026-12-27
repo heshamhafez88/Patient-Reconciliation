@@ -87,6 +87,7 @@ def init_db(db_path: Optional[Path] = None) -> None:
                 followup_status TEXT NOT NULL DEFAULT 'قيد المتابعة',
                 collected_amount REAL NOT NULL DEFAULT 0,
                 remaining_amount REAL NOT NULL DEFAULT 0,
+                discount REAL NOT NULL DEFAULT 0.0,
                 last_contact_date TEXT DEFAULT '',
                 next_followup_date TEXT DEFAULT '',
                 assigned_to TEXT DEFAULT '',
@@ -193,6 +194,10 @@ def init_db(db_path: Optional[Path] = None) -> None:
         if "import_batch_id" not in existing_cols:
             conn.execute(
                 "ALTER TABLE cases ADD COLUMN import_batch_id INTEGER"
+            )
+        if "discount" not in existing_cols:
+            conn.execute(
+                "ALTER TABLE cases ADD COLUMN discount REAL NOT NULL DEFAULT 0.0"
             )
 
         # If legacy table still has NOT NULL on mrn/eps or strict UNIQUE(mrn, eps), rebuild safely
