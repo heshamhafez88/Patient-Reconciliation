@@ -1132,6 +1132,78 @@ def test_discount_auto_calc_save_audit_and_rbac(client):
     assert inc_forb.status_code == 403
 
 
+def test_discount_attachment_upload_preview_delete_and_rbac(client):
+    admin_h, _ = _login(client, "HISHAM", config.DEFAULT_ADMIN_PASSWORD)
+    c_res = client.post(
+        "/api/cases",
+        headers=admin_h,
+        json={"mrn": "960001", "eps": "1", "patient_name": "مريض مرفق خصم", "bal_to_be_paid": 5000},
+    )
+    assert c_res.status_code == 200
+    cid = c_res.json()["case"]["id"]
+
+    # Create readonly user (cannot upload/delete/scan, CAN preview)
+    client.post(
+        "/api/users",
+        headers=admin_h,
+        json={
+            "username": "att_viewer",
+            "display_name": "مشاهد مرفقات",
+            "password": "Password1",
+            "role": "readonly",
+        },
+    )
+    ro_h, _ = _login(client, "att_viewer", "Password1")
+
+    pdf_bytes = b"%PDF-1.4\n%test discount scan\n"
+    assert client.post(
+        f"/api/cases/{cid}/discount-attachment",
+        headers=ro_h,
+        files={"file": ("disc.pdf", pdf_bytes, "application/pdf")},
+    ).status_code == 403
+    assert client.post(f"/api/cases/{cid}/scan-discount", headers=ro_h).status_code == 403
+    assert client.delete(f"/api/cases/{cid}/discount-attachment", headers=ro_h).status_code == 403
+
+    # Admin uploads PDF successfully
+    up = client.post(
+        f"/api/cases/{cid}/discount-attachment",
+        headers=admin_h,
+        files={"file": ("approval.pdf", pdf_bytes, "application/pdf")},
+    )
+    assert up.status_code == 200, up.text
+    c_up = up.json()["case"]
+    assert c_up["discount_attachment_name"] == "approval.pdf"
+    assert c_up["discount_attachment_uploaded_by"] == "HISHAM"
+    saved_fname = c_up["discount_attachment_path"]
+    assert saved_fname.startswith("MRN_960001_CASE_") and saved_fname.endswith(".pdf")
+
+    # Viewer CAN preview
+    prev = client.get(f"/api/cases/{cid}/discount-attachment", headers=ro_h)
+    assert prev.status_code == 200
+    assert prev.content == pdf_bytes
+    assert "application/pdf" in prev.headers.get("content-type", "")
+
+    # Reject unsupported extension
+    bad = client.post(
+        f"/api/cases/{cid}/discount-attachment",
+        headers=admin_h,
+        files={"file": ("virus.exe", b"MZ", "application/octet-stream")},
+    )
+    assert bad.status_code == 400
+
+    # Admin deletes attachment
+    dl = client.delete(f"/api/cases/{cid}/discount-attachment", headers=admin_h)
+    assert dl.status_code == 200
+    assert dl.json()["case"]["discount_attachment_name"] is None
+    assert client.get(f"/api/cases/{cid}/discount-attachment", headers=admin_h).status_code == 404
+
+    # Audit log recorded upload and delete
+    logs = client.get(f"/api/cases/{cid}", headers=admin_h).json()["audit_logs"]
+    actions = [l["action"] for l in logs]
+    assert "رفع مرفق ورقة الخصم" in actions
+    assert "حذف مرفق ورقة الخصم" in actions
+
+
 
 
 
