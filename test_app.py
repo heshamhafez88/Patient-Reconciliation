@@ -922,6 +922,8 @@ def test_import_phone_and_notes_mapping_and_preserve(client):
     assert rep1["phone_imported_count"] == 2
     assert rep1["notes_imported_count"] == 2
     assert rep1["phone_col_mapped"] is True
+    assert rep1["phone_col_name"] == "PHONE"
+    assert rep1["phone_samples"] == ["0501234567", "512345678"]
     assert rep1["notes_col_mapped"] is True
 
     by_mrn = {c["mrn"]: c for c in client.get("/api/cases", headers=admin_h).json()["cases"]}
