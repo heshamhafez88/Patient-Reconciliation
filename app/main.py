@@ -1459,6 +1459,125 @@ def import_history(user: dict = Depends(get_current_user)):
         conn.close()
 
 
+@app.get("/api/imports/last")
+def get_last_import(user: dict = Depends(require_admin)):
+    conn = get_db()
+    try:
+        batch = conn.execute(
+            "SELECT * FROM import_logs ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        if not batch:
+            return {"has_last": False, "batch": None, "linked_cases_count": 0, "linked_total_amount": 0.0, "has_backup": False}
+
+        stats = conn.execute(
+            """
+            SELECT COUNT(*) AS cnt, COALESCE(SUM(bal_to_be_paid), 0) AS total_bal
+            FROM cases
+            WHERE import_batch_id = ?
+            """,
+            (batch["id"],),
+        ).fetchone()
+
+        b_dict = dict(batch)
+        backup_p = Path(b_dict.get("backup_path") or "") if b_dict.get("backup_path") else None
+        has_backup = bool(backup_p and backup_p.exists() and backup_p.is_file())
+        b_dict["backup_filename"] = backup_p.name if backup_p else ""
+
+        return {
+            "has_last": True,
+            "batch": b_dict,
+            "linked_cases_count": int(stats["cnt"] or 0),
+            "linked_total_amount": round(_safe_float(stats["total_bal"]), 2),
+            "has_backup": has_backup,
+        }
+    finally:
+        conn.close()
+
+
+@app.delete("/api/imports/last")
+def undo_last_import(
+    mode: str = Query("delete_added"),
+    user: dict = Depends(require_admin),
+):
+    conn = get_db()
+    try:
+        batch = conn.execute(
+            "SELECT * FROM import_logs ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        if not batch:
+            raise HTTPException(status_code=404, detail="لا توجد أي دفعة استيراد مسجلة للتراجع عنها")
+
+        batch_id = batch["id"]
+        filename = batch["filename"]
+        backup_path_str = batch["backup_path"] or ""
+    finally:
+        conn.close()
+
+    # Take an automatic precautionary safety backup BEFORE undoing
+    safety = create_backup(prefix="pre_undo_import")
+
+    if mode == "restore_backup":
+        if not backup_path_str:
+            raise HTTPException(status_code=400, detail="لا تتوفر نسخة احتياطية محفوظة قبل هذه الدفعة")
+        backup_path = Path(backup_path_str)
+        if not backup_path.exists():
+            raise HTTPException(status_code=400, detail="ملف النسخة الاحتياطية لما قبل الاستيراد غير موجود")
+
+        restore_backup_file(backup_path)
+        conn = get_db()
+        try:
+            log_audit(
+                conn,
+                action="استعادة ما قبل آخر استيراد Excel",
+                category="import",
+                username=user["username"],
+                display_name=user["display_name"],
+                details=(
+                    f"تم التراجع الكامل عن الملف: {filename} (دفعة #{batch_id}) "
+                    f"باستعادة النسخة الاحتياطية: {backup_path.name} | نسخة أمان احترازية: {safety.name}"
+                ),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        return {
+            "ok": True,
+            "mode": "restore_backup",
+            "filename": filename,
+            "deleted_count": 0,
+            "restored_from": backup_path.name,
+            "safety_backup": safety.name,
+        }
+
+    # Default mode: delete ONLY rows added by the last import_batch_id
+    conn = get_db()
+    try:
+        cur = conn.execute("DELETE FROM cases WHERE import_batch_id = ?", (batch_id,))
+        deleted_count = cur.rowcount
+        conn.execute("DELETE FROM import_logs WHERE id = ?", (batch_id,))
+        log_audit(
+            conn,
+            action="حذف آخر ملف Excel (Undo Import)",
+            category="import",
+            username=user["username"],
+            display_name=user["display_name"],
+            details=(
+                f"تم حذف آخر ملف Excel: {filename} (دفعة #{batch_id}) | "
+                f"السجلات المحذوفة: {deleted_count} | نسخة أمان احترازية: {safety.name}"
+            ),
+        )
+        conn.commit()
+        return {
+            "ok": True,
+            "mode": "delete_added",
+            "filename": filename,
+            "deleted_count": deleted_count,
+            "safety_backup": safety.name,
+        }
+    finally:
+        conn.close()
+
+
 # ─── Reconciliation (Preview & Apply) ──────────────────────────────
 
 @app.post("/api/reconcile/preview")
