@@ -809,7 +809,7 @@
       });
       $('dr-btn-full-paid').disabled = !canEditAmounts;
       $('dr-btn-full-paid').classList.toggle('hidden', !canEditAmounts);
-      ['lock-bal', 'lock-col', 'lock-rem'].forEach(id => {
+      ['lock-bal', 'lock-col', 'lock-rem', 'lock-disc'].forEach(id => {
         if ($(id)) $(id).classList.toggle('hidden', canEditAmounts);
       });
       $('dr-category').disabled = !canEditCat;
@@ -849,45 +849,54 @@
     const colInp = $('dr-collected');
     const sysRemInp = $('dr-system-remaining');
     const warnEl = $('dr-rem-warning');
+    const discBox = $('dr-discount-box');
+    const discVal = $('dr-discount-display');
+    const discPct = $('dr-discount-pct');
     const previewBox = $('dr-rem-preview-box');
     const previewVal = $('dr-rem-preview');
 
     const bal = round2(balInp && balInp.value !== '' ? Number(balInp.value) : Number(state.activeCase.bal_to_be_paid || 0));
     colInp.max = bal;
+    sysRemInp.max = bal;
 
-    let col = 0;
-    let rem = 0;
+    // Independent free entry: NEVER overwrite collected when editing remaining,
+    // and NEVER overwrite remaining when editing collected.
+    const col = round2(colInp.value === '' ? 0 : Number(colInp.value));
+    const rem = round2(sysRemInp.value === '' ? 0 : Number(sysRemInp.value));
+    let discount = round2(bal - col - rem);
+    if (Math.abs(discount) < 0.005) discount = 0;
 
-    if (source === 'system_remaining') {
-      const rawRem = round2(sysRemInp.value === '' ? 0 : Number(sysRemInp.value));
-      rem = rawRem;
-      col = round2(bal - rem);
-      colInp.value = col.toFixed(2);
-    } else if (source === 'balance') {
-      // Recalculate collected & remaining from system remaining if set, else from collected
-      if (sysRemInp.value !== '') {
-        rem = round2(Number(sysRemInp.value));
-        col = round2(bal - rem);
-        colInp.value = col.toFixed(2);
-      } else {
-        col = round2(Number(colInp.value || 0));
-        rem = round2(bal - col);
-        sysRemInp.value = rem.toFixed(2);
-      }
-    } else if (source === 'init') {
-      col = round2(Number(colInp.value || 0));
-      rem = round2(bal - col);
-      sysRemInp.value = rem.toFixed(2);
-    } else {
-      // source === 'collected'
-      col = round2(colInp.value === '' ? 0 : Number(colInp.value));
-      rem = round2(bal - col);
-      sysRemInp.value = rem.toFixed(2);
+    const isNegativeDiscount = discount < -0.005;
+    if (warnEl) {
+      warnEl.classList.toggle('hidden', !isNegativeDiscount);
     }
 
-    const isNegativeCollected = col < 0 || rem > bal;
-    if (warnEl) {
-      warnEl.classList.toggle('hidden', !isNegativeCollected);
+    if (discVal) {
+      discVal.textContent = discount.toFixed(2);
+    }
+    if (discBox) {
+      if (isNegativeDiscount) {
+        discBox.style.background = '#fee2e2';
+        discBox.style.borderColor = '#fca5a5';
+        discBox.style.color = '#b91c1c';
+      } else if (discount > 0.005) {
+        discBox.style.background = '#fff7ed';
+        discBox.style.borderColor = '#fb923c';
+        discBox.style.color = '#9a3412';
+      } else {
+        discBox.style.background = '#f8fafc';
+        discBox.style.borderColor = '#cbd5e1';
+        discBox.style.color = '#475569';
+      }
+    }
+    if (discPct) {
+      if (discount > 0.005 && bal > 0) {
+        discPct.textContent = `${((discount / bal) * 100).toFixed(1)}%`;
+        discPct.classList.remove('hidden');
+      } else {
+        discPct.textContent = '';
+        discPct.classList.add('hidden');
+      }
     }
 
     if (Math.abs(rem) < 0.005) {
@@ -900,11 +909,11 @@
       }
     } else {
       previewVal.textContent = fmt(rem);
-      previewVal.style.color = isNegativeCollected ? '#b91c1c' : 'var(--red)';
+      previewVal.style.color = isNegativeDiscount ? '#b91c1c' : 'var(--red)';
       if (previewBox) {
-        previewBox.style.background = isNegativeCollected ? '#fef2f2' : '#f0f9ff';
-        previewBox.style.borderColor = isNegativeCollected ? '#fca5a5' : '#bae6fd';
-        previewBox.style.color = isNegativeCollected ? '#991b1b' : 'var(--primary)';
+        previewBox.style.background = isNegativeDiscount ? '#fef2f2' : '#f0f9ff';
+        previewBox.style.borderColor = isNegativeDiscount ? '#fca5a5' : '#bae6fd';
+        previewBox.style.color = isNegativeDiscount ? '#991b1b' : 'var(--primary)';
       }
     }
   }
@@ -1307,12 +1316,13 @@
           </tbody>
         </table>`;
     } else {
+      const hasDiscounts = state.cases.some(c => Number(c.discount || 0) > 0.005);
       tableHtml = `
         <table class="print-table">
           <thead>
             <tr>
               <th>#</th><th>MRN</th><th>EPS</th><th>اسم المريض</th>
-              <th>الدخول</th><th>الخروج</th><th>المستحق</th><th>المحصّل</th><th>المتبقي</th>
+              <th>الدخول</th><th>الخروج</th><th>المستحق</th><th>المحصّل</th>${hasDiscounts ? '<th>الخصم</th>' : ''}<th>المتبقي</th>
               <th>حالة المتابعة</th><th>التصنيف</th><th>الملاحظات</th><th>رقم الجوال</th><th>تكرار</th><th>المتابعة القادمة</th>
             </tr>
           </thead>
@@ -1331,6 +1341,7 @@
                 <td style="${tdBg}">${esc(fmtDateDMY(c.disch_date))}</td>
                 <td style="${tdBg}">${fmt(c.bal_to_be_paid)}</td>
                 <td style="${tdBg}">${fmt(c.collected_amount)}</td>
+                ${hasDiscounts ? `<td style="${tdBg}">${fmt(c.discount || 0)}</td>` : ''}
                 <td style="${tdBg}">${fmt(c.remaining_amount)}</td>
                 <td style="${tdBg}">${esc(c.followup_status)}</td>
                 <td style="${tdBg}">${esc(catVal)}</td>
@@ -1905,6 +1916,7 @@
           followup_status: $('dr-status').value,
           category: state.user?.permissions?.can_edit_category ? $('dr-category').value : undefined,
           collected_amount: Number($('dr-collected').value || 0),
+          remaining_amount: Number($('dr-system-remaining').value || 0),
           last_contact_date: $('dr-last-contact').value,
           next_followup_date: $('dr-next-followup').value,
           assigned_to: $('dr-assigned').value.trim(),
