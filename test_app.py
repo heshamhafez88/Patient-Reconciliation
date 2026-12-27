@@ -848,6 +848,64 @@ def test_can_edit_amounts_rbac(client):
     ).status_code == 200
 
 
+def test_undo_last_import(client):
+    admin_h, _ = _login(client, "HISHAM", config.DEFAULT_ADMIN_PASSWORD)
+
+    # Non-admin blocked
+    client.post(
+        "/api/users",
+        headers=admin_h,
+        json={"username": "col_undo", "display_name": "محصل", "password": "Password1", "role": "collector", "can_import": True},
+    )
+    col_h, _ = _login(client, "col_undo", "Password1")
+    assert client.get("/api/imports/last", headers=col_h).status_code == 403
+    assert client.delete("/api/imports/last", headers=col_h).status_code == 403
+
+    # Import batch 1 (2 cases)
+    f1 = (
+        "MRN,EPS,Patient name,Adm Date,Disch Date,Bal.to be paid,التصنيف\n"
+        "2001,1,BATCH1 A,10/01/2026,12/01/2026,1000,تعهدات\n"
+        "2002,1,BATCH1 B,10/01/2026,12/01/2026,2000,تعهدات\n"
+    ).encode("utf-8")
+    r1 = client.post("/api/import", headers=admin_h, files={"file": ("batch1.csv", f1, "text/csv")})
+    assert r1.status_code == 200
+    assert r1.json()["report"]["batch_id"] >= 1
+    assert r1.json()["report"]["backup_file"].startswith("pre_import_")
+
+    # Import batch 2 (3 cases)
+    f2 = (
+        "MRN,EPS,Patient name,Adm Date,Disch Date,Bal.to be paid,التصنيف\n"
+        "3001,1,BATCH2 A,10/02/2026,12/02/2026,3000,تعهدات\n"
+        "3002,1,BATCH2 B,10/02/2026,12/02/2026,4000,تعهدات\n"
+        "3003,1,BATCH2 C,10/02/2026,12/02/2026,5000,تعهدات\n"
+    ).encode("utf-8")
+    r2 = client.post("/api/import", headers=admin_h, files={"file": ("batch2.csv", f2, "text/csv")})
+    assert r2.status_code == 200
+
+    # Verify preview of last import
+    last = client.get("/api/imports/last", headers=admin_h).json()
+    assert last["has_last"] is True
+    assert last["batch"]["filename"] == "batch2.csv"
+    assert last["linked_cases_count"] == 3
+    assert last["linked_total_amount"] == 12000.0
+    assert last["has_backup"] is True
+
+    # Undo last import (delete_added)
+    und = client.delete("/api/imports/last?mode=delete_added", headers=admin_h)
+    assert und.status_code == 200, und.text
+    assert und.json()["deleted_count"] == 3
+    assert und.json()["safety_backup"].startswith("pre_undo_import_")
+
+    # Batch 1 rows untouched, batch 2 rows completely removed!
+    after_cases = client.get("/api/cases", headers=admin_h).json()["cases"]
+    assert {c["mrn"] for c in after_cases} == {"2001", "2002"}
+
+    # Next last import is now batch1.csv
+    last2 = client.get("/api/imports/last", headers=admin_h).json()
+    assert last2["batch"]["filename"] == "batch1.csv"
+
+
+
 
 
 
