@@ -1494,6 +1494,101 @@ def get_last_import(user: dict = Depends(require_admin)):
         conn.close()
 
 
+@app.get("/api/imports/legacy-groups")
+def list_legacy_import_groups(user: dict = Depends(require_admin)):
+    """Groups cases without import_batch_id by source_file and minute (YYYY-MM-DD HH:MM)."""
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            """
+            SELECT
+                COALESCE(NULLIF(TRIM(source_file), ''), 'غير معروف') AS source_file,
+                substr(created_at, 1, 16) AS created_min,
+                MIN(created_at) AS min_ts,
+                MAX(created_at) AS max_ts,
+                COUNT(*) AS cnt,
+                ROUND(SUM(bal_to_be_paid), 2) AS total_bal
+            FROM cases
+            WHERE import_batch_id IS NULL AND is_deleted = 0
+            GROUP BY COALESCE(NULLIF(TRIM(source_file), ''), 'غير معروف'), substr(created_at, 1, 16)
+            ORDER BY max_ts DESC
+            LIMIT 50
+            """
+        ).fetchall()
+        return {"groups": [dict(r) for r in rows]}
+    finally:
+        conn.close()
+
+
+@app.get("/api/imports/legacy-group/preview")
+def preview_legacy_group(
+    source_file: str = Query(...),
+    created_min: str = Query(...),
+    user: dict = Depends(require_admin),
+):
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            """
+            SELECT id, mrn, eps, patient_name, bal_to_be_paid, created_at
+            FROM cases
+            WHERE import_batch_id IS NULL
+              AND is_deleted = 0
+              AND COALESCE(NULLIF(TRIM(source_file), ''), 'غير معروف') = ?
+              AND substr(created_at, 1, 16) = ?
+            ORDER BY id ASC
+            LIMIT 10
+            """,
+            (source_file, created_min),
+        ).fetchall()
+        return {"samples": [dict(r) for r in rows]}
+    finally:
+        conn.close()
+
+
+@app.delete("/api/imports/legacy-group")
+def delete_legacy_group(
+    source_file: str = Query(...),
+    created_min: str = Query(...),
+    user: dict = Depends(require_admin),
+):
+    safety = create_backup(prefix="pre_undo_legacy")
+    conn = get_db()
+    try:
+        cur = conn.execute(
+            """
+            DELETE FROM cases
+            WHERE import_batch_id IS NULL
+              AND is_deleted = 0
+              AND COALESCE(NULLIF(TRIM(source_file), ''), 'غير معروف') = ?
+              AND substr(created_at, 1, 16) = ?
+            """,
+            (source_file, created_min),
+        )
+        deleted_count = cur.rowcount
+        log_audit(
+            conn,
+            action="حذف مجموعة استيراد سابقة",
+            category="import",
+            username=user["username"],
+            display_name=user["display_name"],
+            details=(
+                f"تم حذف مجموعة غير مرتبطة بدفعة: {source_file} ({created_min}) | "
+                f"عدد السجلات المحذوفة: {deleted_count} | نسخة أمان احترازية: {safety.name}"
+            ),
+        )
+        conn.commit()
+        return {
+            "ok": True,
+            "source_file": source_file,
+            "created_min": created_min,
+            "deleted_count": deleted_count,
+            "safety_backup": safety.name,
+        }
+    finally:
+        conn.close()
+
+
 @app.delete("/api/imports/last")
 def undo_last_import(
     mode: str = Query("delete_added"),
