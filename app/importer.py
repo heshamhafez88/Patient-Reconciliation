@@ -41,6 +41,7 @@ HEADER_ALIASES = {
     "التصنيف": "category",
     "category": "category",
     "phone": "phone",
+    "phone no": "phone",
     "mobile": "phone",
     "tel": "phone",
     "رقم الجوال": "phone",
@@ -495,6 +496,11 @@ def import_file_to_db(
     notes_updated_count = 0
     phone_col_mapped = "phone" in col_map
     notes_col_mapped = "notes" in col_map
+    phone_col_name = ""
+    if phone_col_mapped:
+        raw_hdr = rows[header_idx][col_map["phone"]] if col_map["phone"] < len(rows[header_idx]) else ""
+        phone_col_name = str(raw_hdr or "").strip()
+    phone_samples = []
     total_rows_detected = []
     fixed_samples = []
     unparsed_dates = []
@@ -554,6 +560,8 @@ def import_file_to_db(
 
         if phone_from_file:
             phone_imported_count += 1
+            if len(phone_samples) < 3:
+                phone_samples.append(phone_from_file)
         if notes_from_file:
             notes_imported_count += 1
         d_info = resolve_date_pair(get_col(row, "adm_date"), get_col(row, "disch_date"))
@@ -735,6 +743,8 @@ def import_file_to_db(
         "phone_updated_count": phone_updated_count,
         "notes_updated_count": notes_updated_count,
         "phone_col_mapped": phone_col_mapped,
+        "phone_col_name": phone_col_name,
+        "phone_samples": phone_samples,
         "notes_col_mapped": notes_col_mapped,
         "total_rows_detected": total_rows_detected,
         "unparsed_dates": unparsed_dates,
