@@ -393,9 +393,9 @@ def test_zero_drop_incomplete_rows_and_extra_cols(client):
     no_mrn = [c for c in all_cases if c["mrn"] is None]
     assert len(no_mrn) == 2
 
-    # Extra column stored in raw_data JSON
+    # Phone column is now automatically mapped directly into `phone` field
     full_row = next(c for c in all_cases if c["mrn"] == "888002")
-    assert json.loads(full_row["raw_data"])["رقم الجوال"] == "0504444444"
+    assert full_row["phone"] == "0504444444"
 
     # Bad date & non-numeric amount preserved safely
     bad_row = next(c for c in all_cases if c["mrn"] == "888001")
@@ -903,6 +903,63 @@ def test_undo_last_import(client):
     # Next last import is now batch1.csv
     last2 = client.get("/api/imports/last", headers=admin_h).json()
     assert last2["batch"]["filename"] == "batch1.csv"
+
+
+def test_import_phone_and_notes_mapping_and_preserve(client):
+    admin_h, _ = _login(client, "HISHAM", config.DEFAULT_ADMIN_PASSWORD)
+
+    # 1) Case-insensitive & spaced headers, leading zero, float .0, multiline notes
+    csv1 = (
+        "MRN,EPS,Patient name,Adm Date,Disch Date,Bal.to be paid,التصنيف,  PHONE  ,  Remarks \n"
+        '910001,1,PHONE ONE,10/01/2026,12/01/2026,5000,تعهدات,0501234567,"سطر أول\nسطر ثاني EN 123"\n'
+        "910002,1,PHONE FLOAT,10/01/2026,12/01/2026,6000,تعهدات,512345678.0,ملاحظة أولية\n"
+        "910003,1,EMPTY FIELDS,10/01/2026,12/01/2026,7000,تعهدات,,\n"
+    ).encode("utf-8")
+
+    r1 = client.post("/api/import", headers=admin_h, files={"file": ("pn1.csv", csv1, "text/csv")})
+    assert r1.status_code == 200, r1.text
+    rep1 = r1.json()["report"]
+    assert rep1["phone_imported_count"] == 2
+    assert rep1["notes_imported_count"] == 2
+    assert rep1["phone_col_mapped"] is True
+    assert rep1["notes_col_mapped"] is True
+
+    by_mrn = {c["mrn"]: c for c in client.get("/api/cases", headers=admin_h).json()["cases"]}
+    assert by_mrn["910001"]["phone"] == "0501234567"
+    assert by_mrn["910001"]["notes"] == "سطر أول\nسطر ثاني EN 123"
+    assert by_mrn["910002"]["phone"] == "512345678"
+    assert by_mrn["910002"]["notes"] == "ملاحظة أولية"
+    assert by_mrn["910003"]["phone"] == ""
+    assert by_mrn["910003"]["notes"] == ""
+
+    # 2) Re-import with Arabic aliases: empty cells must NOT overwrite existing phone/notes,
+    #    non-empty cells MUST update existing phone/notes and log to audit_logs.
+    csv2 = (
+        "MRN,EPS,Patient name,Adm Date,Disch Date,Bal.to be paid,التصنيف,رقم الجوال,الملاحظات\n"
+        "910001,1,PHONE ONE,10/01/2026,12/01/2026,5000,تعهدات,,\n"
+        "910002,1,PHONE FLOAT,10/01/2026,12/01/2026,6000,تعهدات,0599999999,ملاحظة محدثة\n"
+    ).encode("utf-8")
+
+    r2 = client.post("/api/import", headers=admin_h, files={"file": ("pn2.csv", csv2, "text/csv")})
+    assert r2.status_code == 200, r2.text
+    rep2 = r2.json()["report"]
+    assert rep2["phone_imported_count"] == 1
+    assert rep2["notes_imported_count"] == 1
+    assert rep2["phone_updated_count"] == 1
+    assert rep2["notes_updated_count"] == 1
+
+    by_mrn2 = {c["mrn"]: c for c in client.get("/api/cases", headers=admin_h).json()["cases"]}
+    # Preserved!
+    assert by_mrn2["910001"]["phone"] == "0501234567"
+    assert by_mrn2["910001"]["notes"] == "سطر أول\nسطر ثاني EN 123"
+    # Updated!
+    assert by_mrn2["910002"]["phone"] == "0599999999"
+    assert by_mrn2["910002"]["notes"] == "ملاحظة محدثة"
+
+    # Verify Audit Log recorded the phone/notes update
+    audit = client.get("/api/audit?category=import", headers=admin_h).json()["logs"]
+    assert any("910002" in (l.get("mrn") or "") and "0599999999" in (l.get("details") or "") for l in audit)
+
 
 
 
