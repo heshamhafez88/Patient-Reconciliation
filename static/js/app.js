@@ -795,8 +795,13 @@
 
       $('dr-collected').value = '0.00';
       $('dr-system-remaining').value = prevRem.toFixed(2);
-      $('dr-collected').max = prevRem;
-      $('dr-system-remaining').max = prevRem;
+      if (prevRem > 0) {
+        $('dr-collected').max = prevRem;
+        $('dr-system-remaining').max = prevRem;
+      } else {
+        $('dr-collected').removeAttribute('max');
+        $('dr-system-remaining').removeAttribute('max');
+      }
       const prevDiscNote = $('dr-prev-discount-note');
       const prevDiscVal = $('dr-prev-discount-val');
       if (prevDiscNote && prevDiscVal) {
@@ -892,14 +897,20 @@
     const previewVal = $('dr-rem-preview');
 
     const prevRem = round2(state.activeCase.prev_remaining ?? Number(state.activeCase.remaining_amount || 0));
-    colInp.max = prevRem;
-    sysRemInp.max = prevRem;
+    if (prevRem > 0) {
+      colInp.max = prevRem;
+      sysRemInp.max = prevRem;
+    } else {
+      colInp.removeAttribute('max');
+      sysRemInp.removeAttribute('max');
+    }
 
     // Incremental calculation strictly against prev_remaining:
     // new_discount = prev_remaining - new_paid - new_remaining
     const newPaid = round2(colInp.value === '' ? 0 : Number(colInp.value));
     const newRem = round2(sysRemInp.value === '' ? 0 : Number(sysRemInp.value));
-    let newDiscount = round2(prevRem - newPaid - newRem);
+    const isUnchangedCreditBalance = prevRem < 0 && Math.abs(newPaid) < 0.005 && Math.abs(newRem - prevRem) < 0.005;
+    let newDiscount = isUnchangedCreditBalance ? 0 : round2(prevRem - newPaid - newRem);
     if (Math.abs(newDiscount) < 0.005) newDiscount = 0;
 
     const isNegativeDiscount = newDiscount < -0.005;
@@ -942,6 +953,14 @@
         previewBox.style.background = '#dcfce7';
         previewBox.style.borderColor = '#86efac';
         previewBox.style.color = '#166534';
+      }
+    } else if (newRem < -0.005) {
+      previewVal.textContent = `${fmt(newRem)} (رصيد دائن / سالب)`;
+      previewVal.style.color = '#0369a1';
+      if (previewBox) {
+        previewBox.style.background = '#e0f2fe';
+        previewBox.style.borderColor = '#7dd3fc';
+        previewBox.style.color = '#075985';
       }
     } else {
       previewVal.textContent = fmt(newRem);
