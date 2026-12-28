@@ -1204,6 +1204,43 @@ def test_discount_attachment_upload_preview_delete_and_rbac(client):
     assert "حذف مرفق ورقة الخصم" in actions
 
 
+def test_negative_remaining_balance_allows_followup_save(client):
+    admin_h, _ = _login(client, "HISHAM", config.DEFAULT_ADMIN_PASSWORD)
+    c_res = client.post(
+        "/api/cases",
+        headers=admin_h,
+        json={"mrn": "970001", "eps": "1", "patient_name": "مريض رصيد سالب", "bal_to_be_paid": 0},
+    )
+    assert c_res.status_code == 200
+    cid = c_res.json()["case"]["id"]
+
+    # Directly set negative remaining balance (-149.67) in test DB to simulate imported credit balance
+    conn = database.get_db()
+    conn.execute("UPDATE cases SET remaining_amount = -149.67, bal_to_be_paid = 0, collected_amount = 149.67 WHERE id = ?", (cid,))
+    conn.commit()
+    conn.close()
+
+    # Save status, phone, and notes with new_paid=0 and new_remaining=-149.67
+    upd = client.put(
+        f"/api/cases/{cid}/followup",
+        headers=admin_h,
+        json={
+            "followup_status": "تم مراجعة الرصيد",
+            "new_paid": 0.0,
+            "new_remaining": -149.67,
+            "phone": "0551234567",
+            "notes": "رصيد دائن تم مراجعته",
+        },
+    )
+    assert upd.status_code == 200, upd.text
+    case_out = upd.json()["case"]
+    assert case_out["remaining_amount"] == -149.67
+    assert case_out["discount"] == 0.0
+    assert case_out["followup_status"] == "تم مراجعة الرصيد"
+    assert case_out["phone"] == "0551234567"
+    assert case_out["notes"] == "رصيد دائن تم مراجعته"
+
+
 
 
 
