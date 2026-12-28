@@ -470,7 +470,7 @@
 
       <div id="dr-dup-box" class="dup-alert-box hidden"></div>
 
-      <form id="dr-form">
+      <form id="dr-form" novalidate>
         <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px;margin-bottom:12px;">
           <div style="font-size:12px;font-weight:700;color:var(--primary);margin-bottom:8px;">البيانات الأساسية للحالة (قابلة للتعديل واستكمال النواقص)</div>
           <div class="form-row">
@@ -516,7 +516,7 @@
           <div class="form-group" style="margin-bottom:6px;">
             <label for="dr-system-remaining">المبلغ المتبقي في السيستم بعد المتابعة <span id="lock-rem" class="hidden" style="color:#64748b;font-size:11px;">🔒 مقفل</span></label>
             <div style="display:flex;gap:6px;">
-              <input id="dr-system-remaining" class="input" type="number" step="0.01" min="0" placeholder="0.00" />
+              <input id="dr-system-remaining" class="input" type="number" step="0.01" placeholder="0.00" />
               <button type="button" class="btn btn-outline btn-sm" id="dr-btn-full-paid" title="تعيين كامل المتبقي">كامل</button>
             </div>
           </div>
