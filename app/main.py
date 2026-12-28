@@ -70,11 +70,11 @@ class ChangePasswordRequest(BaseModel):
 class CaseFollowupUpdate(BaseModel):
     followup_status: str
     collected_amount: float = Field(default=0.0, ge=0)
-    remaining_amount: Optional[float] = Field(default=None, ge=0)
+    remaining_amount: Optional[float] = None
     discount: Optional[float] = None
     # Incremental follow-up mode (relative to prev_remaining)
     new_paid: Optional[float] = Field(default=None, ge=0)
-    new_remaining: Optional[float] = Field(default=None, ge=0)
+    new_remaining: Optional[float] = None
     last_contact_date: Optional[str] = ""
     next_followup_date: Optional[str] = ""
     assigned_to: Optional[str] = ""
@@ -1108,7 +1108,10 @@ def update_followup(
         if incremental_mode:
             np_val = round(_safe_float(payload.new_paid or 0.0), 2)
             nr_val = old_remaining if payload.new_remaining is None else round(_safe_float(payload.new_remaining), 2)
-            disc_delta = round(old_remaining - np_val - nr_val, 2)
+            if old_remaining < 0 and abs(np_val) < 0.005 and abs(nr_val - old_remaining) < 0.005:
+                disc_delta = 0.0
+            else:
+                disc_delta = round(old_remaining - np_val - nr_val, 2)
             if abs(disc_delta) < 0.005:
                 disc_delta = 0.0
             new_collected = round(old_collected + np_val, 2)
