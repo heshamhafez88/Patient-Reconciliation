@@ -2,6 +2,7 @@ import math
 import shutil
 import socket
 import tempfile
+import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import List, Optional
@@ -412,7 +413,8 @@ def _build_cases_query(
             COALESCE(d.mrn_count, 1) AS mrn_count,
             COALESCE(d.mrn_total_bal, c.bal_to_be_paid) AS mrn_total_bal,
             COALESCE(d.mrn_total_collected, c.collected_amount) AS mrn_total_collected,
-            COALESCE(d.mrn_total_remaining, c.remaining_amount) AS mrn_total_remaining
+            COALESCE(d.mrn_total_remaining, c.remaining_amount) AS mrn_total_remaining,
+            (SELECT COUNT(*) FROM case_attachments WHERE case_id = c.id) AS attachments_count
         FROM cases c
         LEFT JOIN (
             SELECT
@@ -898,7 +900,8 @@ def get_case_detail(case_id: int, user: dict = Depends(get_current_user)):
                 (case_id,),
             ).fetchall()
         ]
-        return {"case": dict(row), "related_cases": related, "audit_logs": logs}
+        attachments = _list_case_attachments(conn, case_id)
+        return {"case": dict(row), "related_cases": related, "audit_logs": logs, "attachments": attachments}
     finally:
         conn.close()
 
@@ -1379,82 +1382,233 @@ def _safe_mrn_tag(mrn: Optional[str]) -> str:
     return cleaned or "NO_MRN"
 
 
-@app.post("/api/cases/{case_id}/discount-attachment")
-async def upload_discount_attachment(
-    case_id: int,
-    file: UploadFile = File(...),
-    user: dict = Depends(get_current_user),
-):
-    if not (user["role"] == "admin" or user["permissions"].get("can_edit_amounts", False)):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="ليس لديك صلاحية إرفاق ورقة الخصم",
-        )
-    orig_name = (file.filename or "discount_attachment").strip()
-    ext = Path(orig_name).suffix.lower()
-    if ext not in (".pdf", ".jpg", ".jpeg", ".png"):
-        raise HTTPException(
-            status_code=400,
-            detail="صيغة الملف غير مدعومة. المسموح: PDF أو JPG أو PNG فقط",
-        )
-    content = await file.read()
-    if not content:
-        raise HTTPException(status_code=400, detail="الملف المرفوع فارغ")
-    if len(content) > 15 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="حجم الملف يتجاوز الحد المسموح (15 ميجابايت)")
+def _list_case_attachments(conn, case_id: int) -> list:
+    return [
+        dict(r)
+        for r in conn.execute(
+            "SELECT * FROM case_attachments WHERE case_id = ? ORDER BY id DESC",
+            (case_id,),
+        ).fetchall()
+    ]
 
-    conn = get_db()
-    try:
-        row = conn.execute("SELECT id, mrn, eps, discount_attachment_path FROM cases WHERE id = ? AND is_deleted = 0", (case_id,)).fetchone()
-        if not row:
-            raise HTTPException(status_code=404, detail="الحالة غير موجودة")
 
-        ts_file = datetime.now().strftime("%Y%m%d_%H%M%S")
-        saved_name = f"MRN_{_safe_mrn_tag(row['mrn'])}_CASE_{case_id}_{ts_file}{ext}"
-        DISCOUNT_SCANS_DIR.mkdir(parents=True, exist_ok=True)
-        saved_path = (DISCOUNT_SCANS_DIR / saved_name).resolve()
-        saved_path.write_bytes(content)
-
-        # Clean up previous attachment file if replaced
-        old_path = row["discount_attachment_path"]
-        if old_path:
-            old_f = (DISCOUNT_SCANS_DIR / Path(old_path).name).resolve()
-            if old_f != saved_path and old_f.parent == DISCOUNT_SCANS_DIR.resolve() and old_f.exists():
-                try:
-                    old_f.unlink()
-                except OSError:
-                    pass
-
-        ts = now_str()
+def _sync_legacy_attachment_cols(conn, case_id: int) -> None:
+    latest = conn.execute(
+        "SELECT * FROM case_attachments WHERE case_id = ? ORDER BY id DESC LIMIT 1",
+        (case_id,),
+    ).fetchone()
+    if latest:
         conn.execute(
             """
             UPDATE cases
             SET discount_attachment_path = ?,
                 discount_attachment_name = ?,
                 discount_attachment_uploaded_at = ?,
-                discount_attachment_uploaded_by = ?,
-                updated_at = ?,
-                updated_by = ?
+                discount_attachment_uploaded_by = ?
             WHERE id = ?
             """,
-            (saved_name, orig_name, ts, user["username"], ts, user["username"], case_id),
+            (latest["file_path"], latest["file_name"], latest["uploaded_at"], latest["uploaded_by"], case_id),
         )
+    else:
+        conn.execute(
+            """
+            UPDATE cases
+            SET discount_attachment_path = NULL,
+                discount_attachment_name = NULL,
+                discount_attachment_uploaded_at = NULL,
+                discount_attachment_uploaded_by = NULL
+            WHERE id = ?
+            """,
+            (case_id,),
+        )
+
+
+@app.get("/api/cases/{case_id}/attachments")
+def list_case_attachments_endpoint(
+    case_id: int,
+    user: dict = Depends(get_current_user),
+):
+    conn = get_db()
+    try:
+        return {"attachments": _list_case_attachments(conn, case_id)}
+    finally:
+        conn.close()
+
+
+@app.get("/api/attachments/{attachment_id}")
+def get_attachment_by_id(
+    attachment_id: int,
+    download: bool = Query(False),
+    user: dict = Depends(get_current_user),
+):
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT * FROM case_attachments WHERE id = ?",
+            (attachment_id,),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="المرفق غير موجود")
+        file_path = (DISCOUNT_SCANS_DIR / Path(row["file_path"]).name).resolve()
+        if file_path.parent != DISCOUNT_SCANS_DIR.resolve() or not file_path.exists():
+            raise HTTPException(status_code=404, detail="ملف المرفق غير موجود على القرص")
+        ext = file_path.suffix.lower()
+        media_map = {
+            ".pdf": "application/pdf",
+            ".jpg": "image/jpeg",
+            ".jpeg": "image/jpeg",
+            ".png": "image/png",
+        }
+        media_type = media_map.get(ext, "application/octet-stream")
+        disposition = "attachment" if download else "inline"
+        return FileResponse(
+            path=str(file_path),
+            media_type=media_type,
+            headers={"Content-Disposition": f'{disposition}; filename="{file_path.name}"'},
+        )
+    finally:
+        conn.close()
+
+
+@app.post("/api/cases/{case_id}/attachments")
+async def upload_multiple_attachments(
+    case_id: int,
+    files: List[UploadFile] = File(...),
+    user: dict = Depends(get_current_user),
+):
+    if not (user["role"] == "admin" or user["permissions"].get("can_edit_amounts", False)):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="ليس لديك صلاحية إرفاق أوراق الخصم",
+        )
+    if not files:
+        raise HTTPException(status_code=400, detail="لم يتم اختيار أي ملف")
+
+    conn = get_db()
+    try:
+        row = conn.execute("SELECT id, mrn, eps FROM cases WHERE id = ? AND is_deleted = 0", (case_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="الحالة غير موجودة")
+
+        DISCOUNT_SCANS_DIR.mkdir(parents=True, exist_ok=True)
+        added = []
+        ts = now_str()
+        ts_file = datetime.now().strftime("%Y%m%d_%H%M%S")
+
+        for upload in files:
+            orig_name = (upload.filename or "attachment").strip()
+            ext = Path(orig_name).suffix.lower()
+            if ext not in (".pdf", ".jpg", ".jpeg", ".png"):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"صيغة الملف غير مدعومة ({orig_name}). المسموح: PDF أو JPG أو PNG فقط",
+                )
+            content = await upload.read()
+            if not content:
+                raise HTTPException(status_code=400, detail=f"الملف فارغ ({orig_name})")
+            if len(content) > 15 * 1024 * 1024:
+                raise HTTPException(status_code=400, detail=f"حجم الملف يتجاوز 15 ميجابايت ({orig_name})")
+
+            uid = uuid.uuid4().hex[:8]
+            saved_name = f"MRN_{_safe_mrn_tag(row['mrn'])}_CASE_{case_id}_{ts_file}_{uid}{ext}"
+            saved_path = (DISCOUNT_SCANS_DIR / saved_name).resolve()
+            saved_path.write_bytes(content)
+
+            f_type = "pdf" if ext == ".pdf" else "image"
+            cur = conn.execute(
+                """
+                INSERT INTO case_attachments (case_id, file_path, file_name, file_type, source, uploaded_by, uploaded_at)
+                VALUES (?, ?, ?, ?, 'upload', ?, ?)
+                """,
+                (case_id, saved_name, orig_name, f_type, user["username"], ts),
+            )
+            added.append({"id": cur.lastrowid, "file_name": orig_name, "file_path": saved_name, "file_type": f_type})
+            log_audit(
+                conn,
+                action="رفع مرفق ورقة الخصم",
+                category="followup",
+                username=user["username"],
+                display_name=user["display_name"],
+                case_id=case_id,
+                mrn=row["mrn"] or "",
+                eps=row["eps"] or "",
+                details=f"تم رفع مرفق: {orig_name} ({saved_name})",
+            )
+
+        _sync_legacy_attachment_cols(conn, case_id)
+        conn.execute("UPDATE cases SET updated_at = ?, updated_by = ? WHERE id = ?", (ts, user["username"], case_id))
+        conn.commit()
+
+        updated = conn.execute("SELECT * FROM cases WHERE id = ?", (case_id,)).fetchone()
+        return {
+            "ok": True,
+            "added": added,
+            "attachments": _list_case_attachments(conn, case_id),
+            "case": _sanitize_row(updated),
+        }
+    finally:
+        conn.close()
+
+
+@app.delete("/api/attachments/{attachment_id}")
+def delete_attachment_by_id(
+    attachment_id: int,
+    user: dict = Depends(get_current_user),
+):
+    if not (user["role"] == "admin" or user["permissions"].get("can_edit_amounts", False)):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="ليس لديك صلاحية حذف المرفق",
+        )
+    conn = get_db()
+    try:
+        att = conn.execute("SELECT * FROM case_attachments WHERE id = ?", (attachment_id,)).fetchone()
+        if not att:
+            raise HTTPException(status_code=404, detail="المرفق غير موجود")
+        case_id = att["case_id"]
+        row = conn.execute("SELECT mrn, eps FROM cases WHERE id = ?", (case_id,)).fetchone()
+
+        f_path = (DISCOUNT_SCANS_DIR / Path(att["file_path"]).name).resolve()
+        if f_path.parent == DISCOUNT_SCANS_DIR.resolve() and f_path.exists():
+            try:
+                f_path.unlink()
+            except OSError:
+                pass
+
+        conn.execute("DELETE FROM case_attachments WHERE id = ?", (attachment_id,))
+        _sync_legacy_attachment_cols(conn, case_id)
+        ts = now_str()
+        conn.execute("UPDATE cases SET updated_at = ?, updated_by = ? WHERE id = ?", (ts, user["username"], case_id))
         log_audit(
             conn,
-            action="رفع مرفق ورقة الخصم",
+            action="حذف مرفق ورقة الخصم",
             category="followup",
             username=user["username"],
             display_name=user["display_name"],
             case_id=case_id,
-            mrn=row["mrn"] or "",
-            eps=row["eps"] or "",
-            details=f"تم رفع ورقة الخصم: {orig_name} ({saved_name})",
+            mrn=(row["mrn"] if row else "") or "",
+            eps=(row["eps"] if row else "") or "",
+            details=f"تم حذف مرفق ورقة الخصم: {att['file_name']}",
         )
         conn.commit()
         updated = conn.execute("SELECT * FROM cases WHERE id = ?", (case_id,)).fetchone()
-        return {"ok": True, "case": _sanitize_row(updated)}
+        return {
+            "ok": True,
+            "attachments": _list_case_attachments(conn, case_id),
+            "case": _sanitize_row(updated),
+        }
     finally:
         conn.close()
+
+
+@app.post("/api/cases/{case_id}/discount-attachment")
+async def upload_discount_attachment(
+    case_id: int,
+    file: UploadFile = File(...),
+    user: dict = Depends(get_current_user),
+):
+    res = await upload_multiple_attachments(case_id=case_id, files=[file], user=user)
+    return res
 
 
 @app.post("/api/cases/{case_id}/scan-discount")
@@ -1469,12 +1623,13 @@ def scan_discount_attachment(
         )
     conn = get_db()
     try:
-        row = conn.execute("SELECT id, mrn, eps, discount_attachment_path FROM cases WHERE id = ? AND is_deleted = 0", (case_id,)).fetchone()
+        row = conn.execute("SELECT id, mrn, eps FROM cases WHERE id = ? AND is_deleted = 0", (case_id,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="الحالة غير موجودة")
 
         ts_file = datetime.now().strftime("%Y%m%d_%H%M%S")
-        saved_name = f"MRN_{_safe_mrn_tag(row['mrn'])}_CASE_{case_id}_{ts_file}.jpg"
+        uid = uuid.uuid4().hex[:8]
+        saved_name = f"MRN_{_safe_mrn_tag(row['mrn'])}_CASE_{case_id}_{ts_file}_{uid}.jpg"
         DISCOUNT_SCANS_DIR.mkdir(parents=True, exist_ok=True)
         saved_path = (DISCOUNT_SCANS_DIR / saved_name).resolve()
 
@@ -1487,31 +1642,17 @@ def scan_discount_attachment(
                     pass
             raise HTTPException(status_code=400, detail=msg)
 
-        # Clean up previous attachment file if replaced
-        old_path = row["discount_attachment_path"]
-        if old_path:
-            old_f = (DISCOUNT_SCANS_DIR / Path(old_path).name).resolve()
-            if old_f != saved_path and old_f.parent == DISCOUNT_SCANS_DIR.resolve() and old_f.exists():
-                try:
-                    old_f.unlink()
-                except OSError:
-                    pass
-
         ts = now_str()
         display_file_name = f"ورقة_خصم_{_safe_mrn_tag(row['mrn'])}_{ts_file}.jpg"
         conn.execute(
             """
-            UPDATE cases
-            SET discount_attachment_path = ?,
-                discount_attachment_name = ?,
-                discount_attachment_uploaded_at = ?,
-                discount_attachment_uploaded_by = ?,
-                updated_at = ?,
-                updated_by = ?
-            WHERE id = ?
+            INSERT INTO case_attachments (case_id, file_path, file_name, file_type, source, uploaded_by, uploaded_at)
+            VALUES (?, ?, ?, 'image', 'scanner', ?, ?)
             """,
-            (saved_name, display_file_name, ts, user["username"], ts, user["username"], case_id),
+            (case_id, saved_name, display_file_name, user["username"], ts),
         )
+        _sync_legacy_attachment_cols(conn, case_id)
+        conn.execute("UPDATE cases SET updated_at = ?, updated_by = ? WHERE id = ?", (ts, user["username"], case_id))
         log_audit(
             conn,
             action="سحب ورقة الخصم من السكانر",
@@ -1525,7 +1666,12 @@ def scan_discount_attachment(
         )
         conn.commit()
         updated = conn.execute("SELECT * FROM cases WHERE id = ?", (case_id,)).fetchone()
-        return {"ok": True, "device": msg, "case": _sanitize_row(updated)}
+        return {
+            "ok": True,
+            "device": msg,
+            "attachments": _list_case_attachments(conn, case_id),
+            "case": _sanitize_row(updated),
+        }
     finally:
         conn.close()
 
@@ -1542,54 +1688,15 @@ def delete_discount_attachment(
         )
     conn = get_db()
     try:
-        row = conn.execute(
-            "SELECT id, mrn, eps, discount_attachment_path, discount_attachment_name FROM cases WHERE id = ?",
+        latest = conn.execute(
+            "SELECT id FROM case_attachments WHERE case_id = ? ORDER BY id DESC LIMIT 1",
             (case_id,),
         ).fetchone()
-        if not row:
-            raise HTTPException(status_code=404, detail="الحالة غير موجودة")
-        old_path = row["discount_attachment_path"]
-        old_name = row["discount_attachment_name"] or old_path or ""
-        if not old_path:
-            raise HTTPException(status_code=404, detail="لا يوجد مرفق لحذفه")
-
-        f_path = (DISCOUNT_SCANS_DIR / Path(old_path).name).resolve()
-        if f_path.parent == DISCOUNT_SCANS_DIR.resolve() and f_path.exists():
-            try:
-                f_path.unlink()
-            except OSError:
-                pass
-
-        ts = now_str()
-        conn.execute(
-            """
-            UPDATE cases
-            SET discount_attachment_path = NULL,
-                discount_attachment_name = NULL,
-                discount_attachment_uploaded_at = NULL,
-                discount_attachment_uploaded_by = NULL,
-                updated_at = ?,
-                updated_by = ?
-            WHERE id = ?
-            """,
-            (ts, user["username"], case_id),
-        )
-        log_audit(
-            conn,
-            action="حذف مرفق ورقة الخصم",
-            category="followup",
-            username=user["username"],
-            display_name=user["display_name"],
-            case_id=case_id,
-            mrn=row["mrn"] or "",
-            eps=row["eps"] or "",
-            details=f"تم حذف مرفق ورقة الخصم: {old_name}",
-        )
-        conn.commit()
-        updated = conn.execute("SELECT * FROM cases WHERE id = ?", (case_id,)).fetchone()
-        return {"ok": True, "case": _sanitize_row(updated)}
     finally:
         conn.close()
+    if not latest:
+        raise HTTPException(status_code=404, detail="لا يوجد مرفق لحذفه")
+    return delete_attachment_by_id(attachment_id=latest["id"], user=user)
 
 
 @app.patch("/api/cases/{case_id}/quick")
