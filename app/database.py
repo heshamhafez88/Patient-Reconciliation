@@ -158,6 +158,19 @@ def init_db(db_path: Optional[Path] = None) -> None:
                 backup_path TEXT DEFAULT ''
             );
 
+            CREATE TABLE IF NOT EXISTS case_attachments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                case_id INTEGER NOT NULL,
+                file_path TEXT NOT NULL,
+                file_name TEXT NOT NULL,
+                file_type TEXT NOT NULL DEFAULT 'image',
+                source TEXT NOT NULL DEFAULT 'upload',
+                uploaded_by TEXT DEFAULT '',
+                uploaded_at TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_case_attachments_case ON case_attachments(case_id);
+
             CREATE TABLE IF NOT EXISTS categories (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL UNIQUE,
@@ -211,6 +224,40 @@ def init_db(db_path: Optional[Path] = None) -> None:
         ):
             if att_col not in existing_cols:
                 conn.execute(f"ALTER TABLE cases ADD COLUMN {att_col} TEXT")
+
+        # Auto-migrate any existing single discount attachment into case_attachments (idempotent, never deletes files)
+        legacy_atts = conn.execute(
+            """
+            SELECT id, discount_attachment_path, discount_attachment_name,
+                   discount_attachment_uploaded_at, discount_attachment_uploaded_by
+            FROM cases
+            WHERE discount_attachment_path IS NOT NULL AND TRIM(discount_attachment_path) != ''
+            """
+        ).fetchall()
+        for la in legacy_atts:
+            exists_att = conn.execute(
+                "SELECT id FROM case_attachments WHERE case_id = ? AND file_path = ?",
+                (la["id"], la["discount_attachment_path"]),
+            ).fetchone()
+            if not exists_att:
+                f_name = la["discount_attachment_name"] or la["discount_attachment_path"]
+                f_type = "pdf" if str(f_name).lower().endswith(".pdf") or str(la["discount_attachment_path"]).lower().endswith(".pdf") else "image"
+                f_src = "scanner" if str(f_name).startswith("ورقة_خصم_") else "upload"
+                conn.execute(
+                    """
+                    INSERT INTO case_attachments (case_id, file_path, file_name, file_type, source, uploaded_by, uploaded_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        la["id"],
+                        la["discount_attachment_path"],
+                        f_name,
+                        f_type,
+                        f_src,
+                        la["discount_attachment_uploaded_by"] or "",
+                        la["discount_attachment_uploaded_at"] or now_str(),
+                    ),
+                )
 
         # If legacy table still has NOT NULL on mrn/eps or strict UNIQUE(mrn, eps), rebuild safely
         tbl_sql_row = conn.execute(
