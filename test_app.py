@@ -1241,6 +1241,68 @@ def test_negative_remaining_balance_allows_followup_save(client):
     assert case_out["notes"] == "رصيد دائن تم مراجعته"
 
 
+def test_multiple_case_attachments_upload_list_delete_and_rbac(client):
+    admin_h, _ = _login(client, "HISHAM", config.DEFAULT_ADMIN_PASSWORD)
+    c_res = client.post(
+        "/api/cases",
+        headers=admin_h,
+        json={"mrn": "980001", "eps": "1", "patient_name": "مريض عدة مرفقات", "bal_to_be_paid": 12000},
+    )
+    assert c_res.status_code == 200
+    cid = c_res.json()["case"]["id"]
+
+    # Create readonly user (cannot upload/delete, CAN list & view)
+    client.post(
+        "/api/users",
+        headers=admin_h,
+        json={"username": "multi_ro", "display_name": "قارئ", "password": "Password1", "role": "readonly"},
+    )
+    ro_h, _ = _login(client, "multi_ro", "Password1")
+
+    pdf_bytes = b"%PDF-1.4\n%doc1\n"
+    jpg_bytes = b"\xff\xd8\xff\xe0testjpg"
+
+    # Upload 2 files at once
+    up1 = client.post(
+        f"/api/cases/{cid}/attachments",
+        headers=admin_h,
+        files=[
+            ("files", ("page1.jpg", jpg_bytes, "image/jpeg")),
+            ("files", ("approval.pdf", pdf_bytes, "application/pdf")),
+        ],
+    )
+    assert up1.status_code == 200, up1.text
+    assert len(up1.json()["attachments"]) == 2
+    assert len({a["file_path"] for a in up1.json()["attachments"]}) == 2
+
+    # Upload a 3rd file later -> must APPEND without replacing!
+    up2 = client.post(
+        f"/api/cases/{cid}/attachments",
+        headers=admin_h,
+        files=[("files", ("page2.png", b"\x89PNGtest", "image/png"))],
+    )
+    assert up2.status_code == 200, up2.text
+    atts = up2.json()["attachments"]
+    assert len(atts) == 3
+
+    # Main table reports attachments_count == 3
+    case_row = next(c for c in client.get("/api/cases", headers=admin_h).json()["cases"] if c["id"] == cid)
+    assert case_row["attachments_count"] == 3
+
+    # Readonly CAN list and view, CANNOT delete
+    ro_list = client.get(f"/api/cases/{cid}/attachments", headers=ro_h)
+    assert ro_list.status_code == 200 and len(ro_list.json()["attachments"]) == 3
+    target_id = atts[0]["id"]
+    assert client.delete(f"/api/attachments/{target_id}", headers=ro_h).status_code == 403
+
+    # Admin deletes ONLY 1 attachment -> 2 remain untouched!
+    del_res = client.delete(f"/api/attachments/{target_id}", headers=admin_h)
+    assert del_res.status_code == 200
+    assert len(del_res.json()["attachments"]) == 2
+    assert client.get(f"/api/attachments/{target_id}", headers=admin_h).status_code == 404
+    assert client.get(f"/api/attachments/{atts[1]['id']}", headers=ro_h).status_code == 200
+
+
 
 
 
