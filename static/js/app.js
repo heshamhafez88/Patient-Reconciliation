@@ -867,6 +867,9 @@
     const nameEl = $('dr-discount-att-name');
     const dlBtn = $('btn-download-discount-att');
     const delBtn = $('btn-delete-discount-att');
+    const printBtn = $('btn-print-discount-att');
+    const modalPrintBtn = $('dp-print-btn');
+    const canPrint = Boolean(state.user?.role === 'admin' || state.user?.permissions?.can_print);
     if (!infoBox || !nameEl) return;
 
     if (c && c.discount_attachment_name) {
@@ -874,11 +877,103 @@
       nameEl.textContent = `📎 ${c.discount_attachment_name}`;
       nameEl.title = `${c.discount_attachment_name}${c.discount_attachment_uploaded_at ? ` — ${c.discount_attachment_uploaded_at}` : ''}`;
       if (dlBtn) dlBtn.href = `${attUrl}?download=1`;
+      if (printBtn) printBtn.classList.toggle('hidden', !canPrint);
+      if (modalPrintBtn) modalPrintBtn.classList.toggle('hidden', !canPrint);
       if (delBtn) delBtn.classList.toggle('hidden', !canManage);
       infoBox.classList.remove('hidden');
     } else {
+      if (printBtn) printBtn.classList.add('hidden');
+      if (modalPrintBtn) modalPrintBtn.classList.add('hidden');
       infoBox.classList.add('hidden');
     }
+  }
+
+  async function printDiscountAttachment(c) {
+    if (!c || !c.discount_attachment_name) return;
+    const canPrint = Boolean(state.user?.role === 'admin' || state.user?.permissions?.can_print);
+    if (!canPrint) {
+      toast('ليس لديك صلاحية للطباعة', 'error');
+      return;
+    }
+    try {
+      await API.get('/api/print/check');
+    } catch (err) {
+      toast(err.message, 'error');
+      return;
+    }
+
+    const url = `/api/cases/${c.id}/discount-attachment`;
+    const name = c.discount_attachment_name || '';
+    const isPdf = name.toLowerCase().endsWith('.pdf') || (c.discount_attachment_path || '').toLowerCase().endsWith('.pdf');
+
+    if (isPdf) {
+      // Try printing directly from open preview iframe; fallback to dedicated tab
+      const previewFrame = document.getElementById('dp-pdf-iframe');
+      if (previewFrame && !$('discount-preview-modal').classList.contains('hidden')) {
+        try {
+          previewFrame.contentWindow.focus();
+          previewFrame.contentWindow.print();
+          return;
+        } catch (_) {
+          // fallback below
+        }
+      }
+      const win = window.open(url, '_blank');
+      if (win) {
+        win.addEventListener('load', () => {
+          try { win.focus(); win.print(); } catch (_) {}
+        });
+      } else {
+        toast('يرجى السماح بالنوافذ المنبثقة لطباعة ملف PDF', 'error');
+      }
+      return;
+    }
+
+    // Image (JPG / PNG): print cleanly inside a hidden iframe fitted to 1 page
+    let iframe = document.getElementById('discount-print-iframe');
+    if (iframe) iframe.remove();
+    iframe = document.createElement('iframe');
+    iframe.id = 'discount-print-iframe';
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    document.body.appendChild(iframe);
+
+    const doc = iframe.contentWindow.document;
+    doc.open();
+    doc.write(`<!DOCTYPE html>
+<html dir="rtl" lang="ar">
+<head>
+  <meta charset="utf-8" />
+  <title>${esc(name)}</title>
+  <style>
+    @page { margin: 5mm; size: auto; @top-left{content:none;} @top-center{content:none;} @top-right{content:none;} @bottom-left{content:none;} @bottom-center{content:none;} @bottom-right{content:none;} }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #fff; }
+    body { display: flex; align-items: center; justify-content: center; }
+    img { max-width: 100%; max-height: 100vh; width: auto; height: auto; object-fit: contain; display: block; }
+  </style>
+</head>
+<body>
+  <img id="att-img" src="${url}?t=${Date.now()}" alt="${esc(name)}" />
+</body>
+</html>`);
+    doc.close();
+
+    const img = doc.getElementById('att-img');
+    img.onload = () => {
+      try {
+        iframe.contentWindow.focus();
+        iframe.contentWindow.print();
+      } catch (err) {
+        toast('تعذر فتح نافذة الطباعة للصورة', 'error');
+      }
+    };
+    img.onerror = () => {
+      toast('تعذر تحميل صورة ورقة الخصم للطباعة', 'error');
+    };
   }
 
   function round2(n) {
@@ -2050,9 +2145,24 @@
         $('dp-modal-title').textContent = `معاينة ورقة الخصم: ${name}`;
         $('dp-download-link').href = `${url}?download=1`;
         $('dp-modal-body').innerHTML = isPdf
-          ? `<iframe src="${url}" style="width:100%;height:68vh;border:0;border-radius:6px;background:#fff;"></iframe>`
+          ? `<iframe id="dp-pdf-iframe" src="${url}" style="width:100%;height:68vh;border:0;border-radius:6px;background:#fff;"></iframe>`
           : `<img src="${url}?t=${Date.now()}" alt="${esc(name)}" style="max-width:100%;max-height:68vh;border-radius:6px;box-shadow:0 2px 10px rgba(0,0,0,0.12);" />`;
+        const modalPrintBtn = $('dp-print-btn');
+        if (modalPrintBtn) {
+          const canPrint = Boolean(state.user?.role === 'admin' || state.user?.permissions?.can_print);
+          modalPrintBtn.classList.toggle('hidden', !canPrint);
+        }
         openModal('discount-preview-modal');
+      });
+    }
+    if ($('btn-print-discount-att')) {
+      $('btn-print-discount-att').addEventListener('click', () => {
+        printDiscountAttachment(state.activeCase);
+      });
+    }
+    if ($('dp-print-btn')) {
+      $('dp-print-btn').addEventListener('click', () => {
+        printDiscountAttachment(state.activeCase);
       });
     }
     if ($('btn-delete-discount-att')) {
