@@ -484,7 +484,7 @@
           </td>
           <td class="num" style="font-weight:700;">${fmt(c.bal_to_be_paid)}</td>
           <td class="num amount-col">${fmt(c.collected_amount)}</td>
-          <td class="num ${remCls}">${fmt(c.remaining_amount)}${c.discount_attachment_name ? ` <span title="مرفق ورقة خصم: ${esc(c.discount_attachment_name)}" style="font-size:12px;">📎</span>` : ''}${Number(c.discount || 0) > 0.005 ? `<div style="font-size:10px;color:#9a3412;">خصم: ${fmt(c.discount)}</div>` : ''}</td>
+          <td class="num ${remCls}">${fmt(c.remaining_amount)}${(Number(c.attachments_count || 0) > 0) ? ` <span title="عدد مرفقات أوراق الخصم: ${Number(c.attachments_count)}" style="font-size:11.5px;color:#0f4c81;font-weight:700;">📎 ${Number(c.attachments_count)}</span>` : (c.discount_attachment_name ? ` <span title="مرفق ورقة خصم: ${esc(c.discount_attachment_name)}" style="font-size:12px;">📎</span>` : '')}${Number(c.discount || 0) > 0.005 ? `<div style="font-size:10px;color:#9a3412;">خصم: ${fmt(c.discount)}</div>` : ''}</td>
           <td><span class="status-pill ${stCls}">${esc(c.followup_status)}</span></td>
           <td class="no-row-open">${catCellHtml}</td>
           <td class="notes-cell ${canEdit && !c.is_deleted ? 'editable' : ''}" data-note-case-id="${c.id}" data-note-val="${esc(noteText)}">${notesHtml}</td>
@@ -835,7 +835,8 @@
       if (attActions) attActions.classList.toggle('hidden', !canManageDiscountAtt);
       const scanProg = $('dr-scan-progress');
       if (scanProg) scanProg.classList.add('hidden');
-      renderDiscountAttachment(c, canManageDiscountAtt);
+      state.activeAttachments = data.attachments || [];
+      renderDiscountAttachments(state.activeAttachments, canManageDiscountAtt);
       $('dr-save-btn').classList.toggle('hidden', !canEdit);
 
       const isAdmin = state.user?.role === 'admin';
@@ -862,34 +863,114 @@
     }
   }
 
-  function renderDiscountAttachment(c, canManage) {
-    const infoBox = $('dr-discount-att-info');
-    const nameEl = $('dr-discount-att-name');
-    const dlBtn = $('btn-download-discount-att');
-    const delBtn = $('btn-delete-discount-att');
-    const printBtn = $('btn-print-discount-att');
+  function renderDiscountAttachments(attachments, canManage) {
+    const wrap = $('dr-discount-att-list-wrap');
+    const listEl = $('dr-discount-att-list');
+    const countEl = $('dr-att-count');
     const modalPrintBtn = $('dp-print-btn');
     const canPrint = Boolean(state.user?.role === 'admin' || state.user?.permissions?.can_print);
-    if (!infoBox || !nameEl) return;
+    if (!wrap || !listEl || !countEl) return;
 
-    if (c && c.discount_attachment_name) {
-      const attUrl = `/api/cases/${c.id}/discount-attachment`;
-      nameEl.textContent = `📎 ${c.discount_attachment_name}`;
-      nameEl.title = `${c.discount_attachment_name}${c.discount_attachment_uploaded_at ? ` — ${c.discount_attachment_uploaded_at}` : ''}`;
-      if (dlBtn) dlBtn.href = `${attUrl}?download=1`;
-      if (printBtn) printBtn.classList.toggle('hidden', !canPrint);
-      if (modalPrintBtn) modalPrintBtn.classList.toggle('hidden', !canPrint);
-      if (delBtn) delBtn.classList.toggle('hidden', !canManage);
-      infoBox.classList.remove('hidden');
-    } else {
-      if (printBtn) printBtn.classList.add('hidden');
+    const items = Array.isArray(attachments) ? attachments : [];
+    state.activeAttachments = items;
+    countEl.textContent = String(items.length);
+
+    if (!items.length) {
+      wrap.classList.add('hidden');
+      listEl.innerHTML = '';
       if (modalPrintBtn) modalPrintBtn.classList.add('hidden');
-      infoBox.classList.add('hidden');
+      return;
     }
+
+    wrap.classList.remove('hidden');
+    listEl.innerHTML = items.map((att, idx) => {
+      const isPdf = att.file_type === 'pdf' || (att.file_name || '').toLowerCase().endsWith('.pdf');
+      const badge = isPdf
+        ? '<span style="background:#fee2e2;color:#b91c1c;padding:0 5px;border-radius:4px;font-size:10px;font-weight:700;">PDF</span>'
+        : '<span style="background:#e0f2fe;color:#0369a1;padding:0 5px;border-radius:4px;font-size:10px;font-weight:700;">صورة</span>';
+      const srcTag = att.source === 'scanner' ? '🖨 ' : '';
+      const dlUrl = `/api/attachments/${att.id}?download=1`;
+      return `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:5px 7px;font-size:11px;">
+          <div style="min-width:0;flex:1;">
+            <div style="font-weight:600;color:#0f4c81;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(att.file_name)}">${srcTag}${esc(att.file_name)} ${badge}</div>
+            <div style="font-size:10px;color:#64748b;">${esc(att.uploaded_at || '')}${att.uploaded_by ? ` • ${esc(att.uploaded_by)}` : ''}</div>
+          </div>
+          <div style="display:flex;gap:3px;flex-shrink:0;">
+            <button type="button" class="btn btn-outline btn-sm btn-att-preview" data-idx="${idx}" style="padding:2px 6px;font-size:10.5px;">معاينة</button>
+            ${canPrint ? `<button type="button" class="btn btn-primary btn-sm btn-att-print" data-idx="${idx}" style="padding:2px 6px;font-size:10.5px;">طباعة</button>` : ''}
+            <a class="btn btn-outline btn-sm" href="${dlUrl}" download style="padding:2px 6px;font-size:10.5px;text-decoration:none;">تحميل</a>
+            ${canManage ? `<button type="button" class="btn btn-danger btn-sm btn-att-delete" data-att-id="${att.id}" data-att-name="${esc(att.file_name)}" style="padding:2px 6px;font-size:10.5px;">حذف</button>` : ''}
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    listEl.querySelectorAll('.btn-att-preview').forEach(b => {
+      b.addEventListener('click', () => openAttachmentPreview(Number(b.dataset.idx)));
+    });
+    listEl.querySelectorAll('.btn-att-print').forEach(b => {
+      b.addEventListener('click', () => printSingleAttachment(items[Number(b.dataset.idx)]));
+    });
+    listEl.querySelectorAll('.btn-att-delete').forEach(b => {
+      b.addEventListener('click', async () => {
+        const attId = Number(b.dataset.attId);
+        const attName = b.dataset.attName || 'المرفق';
+        if (!confirm(`هل تريد حذف المرفق (${attName})؟`)) return;
+        try {
+          const res = await fetch(`/api/attachments/${attId}`, {
+            method: 'DELETE',
+            headers: { 'Authorization': `Bearer ${API.getToken()}` },
+            credentials: 'same-origin',
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.detail || 'تعذر حذف المرفق');
+          state.activeCase = { ...state.activeCase, ...data.case };
+          renderDiscountAttachments(data.attachments || [], canManage);
+          toast('تم حذف المرفق بنجاح', 'success');
+          await loadDashboard();
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      });
+    });
   }
 
-  async function printDiscountAttachment(c) {
-    if (!c || !c.discount_attachment_name) return;
+  function openAttachmentPreview(idx) {
+    const items = state.activeAttachments || [];
+    if (!items.length) return;
+    const safeIdx = Math.max(0, Math.min(idx, items.length - 1));
+    state.previewAttIndex = safeIdx;
+    const att = items[safeIdx];
+    const url = `/api/attachments/${att.id}`;
+    const isPdf = att.file_type === 'pdf' || (att.file_name || '').toLowerCase().endsWith('.pdf');
+    $('dp-modal-title').textContent = `معاينة المرفق: ${att.file_name}`;
+    $('dp-download-link').href = `${url}?download=1`;
+    $('dp-modal-body').innerHTML = isPdf
+      ? `<iframe id="dp-pdf-iframe" src="${url}" style="width:100%;height:68vh;border:0;border-radius:6px;background:#fff;"></iframe>`
+      : `<img src="${url}?t=${Date.now()}" alt="${esc(att.file_name)}" style="max-width:100%;max-height:68vh;border-radius:6px;box-shadow:0 2px 10px rgba(0,0,0,0.12);" />`;
+
+    const canPrint = Boolean(state.user?.role === 'admin' || state.user?.permissions?.can_print);
+    if ($('dp-print-btn')) $('dp-print-btn').classList.toggle('hidden', !canPrint);
+
+    const multi = items.length > 1;
+    if ($('dp-prev-btn')) {
+      $('dp-prev-btn').classList.toggle('hidden', !multi);
+      $('dp-prev-btn').disabled = safeIdx <= 0;
+    }
+    if ($('dp-next-btn')) {
+      $('dp-next-btn').classList.toggle('hidden', !multi);
+      $('dp-next-btn').disabled = safeIdx >= items.length - 1;
+    }
+    if ($('dp-counter')) {
+      $('dp-counter').classList.toggle('hidden', !multi);
+      $('dp-counter').textContent = `${safeIdx + 1} / ${items.length}`;
+    }
+    openModal('discount-preview-modal');
+  }
+
+  async function printSingleAttachment(att) {
+    if (!att || !att.id) return;
     const canPrint = Boolean(state.user?.role === 'admin' || state.user?.permissions?.can_print);
     if (!canPrint) {
       toast('ليس لديك صلاحية للطباعة', 'error');
@@ -902,21 +983,18 @@
       return;
     }
 
-    const url = `/api/cases/${c.id}/discount-attachment`;
-    const name = c.discount_attachment_name || '';
-    const isPdf = name.toLowerCase().endsWith('.pdf') || (c.discount_attachment_path || '').toLowerCase().endsWith('.pdf');
+    const url = `/api/attachments/${att.id}`;
+    const name = att.file_name || '';
+    const isPdf = att.file_type === 'pdf' || name.toLowerCase().endsWith('.pdf');
 
     if (isPdf) {
-      // Try printing directly from open preview iframe; fallback to dedicated tab
       const previewFrame = document.getElementById('dp-pdf-iframe');
       if (previewFrame && !$('discount-preview-modal').classList.contains('hidden')) {
         try {
           previewFrame.contentWindow.focus();
           previewFrame.contentWindow.print();
           return;
-        } catch (_) {
-          // fallback below
-        }
+        } catch (_) {}
       }
       const win = window.open(url, '_blank');
       if (win) {
@@ -929,7 +1007,6 @@
       return;
     }
 
-    // Image (JPG / PNG): print cleanly inside a hidden iframe fitted to 1 page
     let iframe = document.getElementById('discount-print-iframe');
     if (iframe) iframe.remove();
     iframe = document.createElement('iframe');
@@ -972,7 +1049,7 @@
       }
     };
     img.onerror = () => {
-      toast('تعذر تحميل صورة ورقة الخصم للطباعة', 'error');
+      toast('تعذر تحميل صورة المرفق للطباعة', 'error');
     };
   }
 
@@ -2090,16 +2167,16 @@
     }
     if ($('dr-discount-file-input')) {
       $('dr-discount-file-input').addEventListener('change', async (e) => {
-        const file = e.target.files[0];
-        if (!file || !state.activeCase) return;
+        const files = Array.from(e.target.files || []);
+        if (!files.length || !state.activeCase) return;
         const fd = new FormData();
-        fd.append('file', file);
+        files.forEach(f => fd.append('files', f));
         try {
-          const res = await API.upload(`/api/cases/${state.activeCase.id}/discount-attachment`, fd);
+          const res = await API.upload(`/api/cases/${state.activeCase.id}/attachments`, fd);
           state.activeCase = { ...state.activeCase, ...res.case };
           const canManage = Boolean(state.user?.role === 'admin' || state.user?.permissions?.can_edit_amounts) && !state.activeCase.is_deleted;
-          renderDiscountAttachment(state.activeCase, canManage);
-          toast('تم رفع ورقة الخصم بنجاح', 'success');
+          renderDiscountAttachments(res.attachments || [], canManage);
+          toast(`تم رفع ${files.length} مرفق بنجاح`, 'success');
           await loadDashboard();
         } catch (err) {
           toast(err.message, 'error');
@@ -2125,8 +2202,8 @@
           if (!res.ok) throw new Error(data.detail || 'تعذر المسح الضوئي من السكانر');
           state.activeCase = { ...state.activeCase, ...data.case };
           const canManage = Boolean(state.user?.role === 'admin' || state.user?.permissions?.can_edit_amounts) && !state.activeCase.is_deleted;
-          renderDiscountAttachment(state.activeCase, canManage);
-          toast(`تم سحب ورقة الخصم بنجاح من ${data.device || 'fi-7160'}`, 'success');
+          renderDiscountAttachments(data.attachments || [], canManage);
+          toast(`تمت إضافة ورقة الخصم بنجاح من ${data.device || 'fi-7160'}`, 'success');
           await loadDashboard();
         } catch (err) {
           toast(err.message, 'error');
@@ -2136,54 +2213,20 @@
         }
       });
     }
-    if ($('btn-preview-discount-att')) {
-      $('btn-preview-discount-att').addEventListener('click', () => {
-        if (!state.activeCase || !state.activeCase.discount_attachment_name) return;
-        const url = `/api/cases/${state.activeCase.id}/discount-attachment`;
-        const name = state.activeCase.discount_attachment_name;
-        const isPdf = name.toLowerCase().endsWith('.pdf') || (state.activeCase.discount_attachment_path || '').toLowerCase().endsWith('.pdf');
-        $('dp-modal-title').textContent = `معاينة ورقة الخصم: ${name}`;
-        $('dp-download-link').href = `${url}?download=1`;
-        $('dp-modal-body').innerHTML = isPdf
-          ? `<iframe id="dp-pdf-iframe" src="${url}" style="width:100%;height:68vh;border:0;border-radius:6px;background:#fff;"></iframe>`
-          : `<img src="${url}?t=${Date.now()}" alt="${esc(name)}" style="max-width:100%;max-height:68vh;border-radius:6px;box-shadow:0 2px 10px rgba(0,0,0,0.12);" />`;
-        const modalPrintBtn = $('dp-print-btn');
-        if (modalPrintBtn) {
-          const canPrint = Boolean(state.user?.role === 'admin' || state.user?.permissions?.can_print);
-          modalPrintBtn.classList.toggle('hidden', !canPrint);
-        }
-        openModal('discount-preview-modal');
-      });
-    }
-    if ($('btn-print-discount-att')) {
-      $('btn-print-discount-att').addEventListener('click', () => {
-        printDiscountAttachment(state.activeCase);
-      });
-    }
     if ($('dp-print-btn')) {
       $('dp-print-btn').addEventListener('click', () => {
-        printDiscountAttachment(state.activeCase);
+        const items = state.activeAttachments || [];
+        printSingleAttachment(items[state.previewAttIndex || 0]);
       });
     }
-    if ($('btn-delete-discount-att')) {
-      $('btn-delete-discount-att').addEventListener('click', async () => {
-        if (!state.activeCase || !state.activeCase.discount_attachment_name) return;
-        if (!confirm(`هل تريد حذف مرفق ورقة الخصم (${state.activeCase.discount_attachment_name})؟`)) return;
-        try {
-          const res = await fetch(`/api/cases/${state.activeCase.id}/discount-attachment`, {
-            method: 'DELETE',
-            headers: { 'Authorization': `Bearer ${API.getToken()}` },
-            credentials: 'same-origin',
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok) throw new Error(data.detail || 'تعذر حذف المرفق');
-          state.activeCase = { ...state.activeCase, ...data.case };
-          renderDiscountAttachment(state.activeCase, true);
-          toast('تم حذف مرفق ورقة الخصم', 'success');
-          await loadDashboard();
-        } catch (err) {
-          toast(err.message, 'error');
-        }
+    if ($('dp-prev-btn')) {
+      $('dp-prev-btn').addEventListener('click', () => {
+        openAttachmentPreview((state.previewAttIndex || 0) - 1);
+      });
+    }
+    if ($('dp-next-btn')) {
+      $('dp-next-btn').addEventListener('click', () => {
+        openAttachmentPreview((state.previewAttIndex || 0) + 1);
       });
     }
     $('btn-open-add-case').addEventListener('click', () => {
