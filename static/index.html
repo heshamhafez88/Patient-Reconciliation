@@ -548,6 +548,7 @@
             <span id="dr-discount-att-name" style="font-weight:600;color:#0f4c81;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:190px;"></span>
             <div style="display:flex;gap:4px;">
               <button type="button" class="btn btn-outline btn-sm" id="btn-preview-discount-att" style="padding:2px 7px;font-size:11px;">معاينة</button>
+              <button type="button" class="btn btn-primary btn-sm hidden" id="btn-print-discount-att" style="padding:2px 7px;font-size:11px;" title="طباعة ورقة الخصم">🖨 طباعة</button>
               <a class="btn btn-outline btn-sm" id="btn-download-discount-att" style="padding:2px 7px;font-size:11px;text-decoration:none;" download>تحميل</a>
               <button type="button" class="btn btn-danger btn-sm hidden" id="btn-delete-discount-att" style="padding:2px 7px;font-size:11px;">حذف المرفق</button>
             </div>
@@ -1099,7 +1100,10 @@
   <div id="discount-preview-modal" class="modal hidden" style="max-width:860px;width:94vw;">
     <div class="modal-header">
       <h3 id="dp-modal-title">معاينة ورقة الخصم</h3>
-      <button class="btn btn-sm btn-outline" data-close-modal="discount-preview-modal">×</button>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <button type="button" class="btn btn-primary btn-sm hidden" id="dp-print-btn" title="طباعة ورقة الخصم">🖨 طباعة الورقة</button>
+        <button class="btn btn-sm btn-outline" data-close-modal="discount-preview-modal">×</button>
+      </div>
     </div>
     <div class="modal-body" id="dp-modal-body" style="text-align:center;max-height:74vh;overflow:auto;background:#f1f5f9;"></div>
     <div class="modal-footer">
